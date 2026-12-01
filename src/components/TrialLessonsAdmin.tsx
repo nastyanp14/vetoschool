@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   CalendarDays,
   CheckCircle2,
@@ -9,10 +9,24 @@ import {
   StickyNote,
   UserRound,
   XCircle,
+  RefreshCw,
+  ChevronRight,
+  X,
+  Users,
+  ClipboardList,
+  BellRing,
+  Globe2,
+  GraduationCap,
 } from 'lucide-react';
 import type { Lang } from '@/lib/i18n';
 import TrialNotificationHistory from '@/components/TrialNotificationHistory';
+import { UserPortrait } from '@/components/UserPortrait';
+import { DatePicker } from '@/components/ui/date-picker';
+import { ConferenceTime } from '@/components/meet-management/ConferenceFields';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import './meet-management/management.css';
+import './admin/AdminSchedule.css';
+import './TrialLessonsAdmin.css';
 import {
   loadTrialBookings,
   updateTrialBooking,
@@ -43,8 +57,6 @@ const recommendations: TrialBookingRecord['preliminary_recommendation'][] = [
 
 const copy = {
   ru: {
-    title: 'Пробные уроки',
-    subtitle: 'Новые заявки с сайта, предварительная рекомендация и подтверждение пробного урока.',
     new: 'Новые',
     confirmed: 'Подтверждены',
     today: 'Сегодня',
@@ -73,6 +85,12 @@ const copy = {
     experience: 'Опыт английского',
     notes: 'Заметки родителя',
     score: 'Внутренний балл',
+    correctAnswers: 'Правильные ответы',
+    percentage: 'Процент',
+    preliminaryLevel: 'Предварительный уровень английского',
+    recommendedGroup: 'Рекомендуемая группа',
+    ageGroup: 'Возрастная группа',
+    testVersion: 'Версия теста',
     teacherLevel: 'Уровень после урока',
     teacherDirection: 'Направление после урока',
     internalNotes: 'Внутренние заметки',
@@ -120,8 +138,6 @@ const copy = {
     languages: { ru: 'Русский', ua: 'Украинский', en: 'English' },
   },
   en: {
-    title: 'Trial Lessons',
-    subtitle: 'New website requests, preliminary recommendation, and trial lesson confirmation.',
     new: 'New',
     confirmed: 'Confirmed',
     today: 'Today',
@@ -150,6 +166,12 @@ const copy = {
     experience: 'English experience',
     notes: 'Parent notes',
     score: 'Internal score',
+    correctAnswers: 'Correct answers',
+    percentage: 'Percentage',
+    preliminaryLevel: 'Preliminary English level',
+    recommendedGroup: 'Recommended group',
+    ageGroup: 'Age group',
+    testVersion: 'Test version',
     teacherLevel: 'Teacher-confirmed level',
     teacherDirection: 'Teacher-confirmed direction',
     internalNotes: 'Internal notes',
@@ -197,8 +219,6 @@ const copy = {
     languages: { ru: 'Russian', ua: 'Ukrainian', en: 'English' },
   },
   ua: {
-    title: 'Пробні уроки',
-    subtitle: 'Нові заявки із сайту, попередня рекомендація та підтвердження пробного уроку.',
     new: 'Нові',
     confirmed: 'Підтверджені',
     today: 'Сьогодні',
@@ -227,6 +247,12 @@ const copy = {
     experience: 'Досвід англійської',
     notes: 'Нотатки батьків',
     score: 'Внутрішній бал',
+    correctAnswers: 'Правильні відповіді',
+    percentage: 'Відсоток',
+    preliminaryLevel: 'Попередній рівень англійської',
+    recommendedGroup: 'Рекомендована група',
+    ageGroup: 'Вікова група',
+    testVersion: 'Версія тесту',
     teacherLevel: 'Рівень після уроку',
     teacherDirection: 'Напрям після уроку',
     internalNotes: 'Внутрішні нотатки',
@@ -276,7 +302,7 @@ const copy = {
 };
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kiev', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
 function timeLabel(value: string) {
@@ -297,52 +323,37 @@ function timestampLabel(value: string, lang: Lang) {
   return new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-function StatCard({ label, value, icon: Icon }: { label: string; value: number; icon: typeof UserRound }) {
-  return (
-    <div className="rounded-3xl border border-white/70 bg-white/70 p-4 shadow-lg shadow-purple-100/40 dark:border-purple-700 dark:bg-white/10 dark:shadow-black/20">
-      <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-100 to-blue-100 text-purple-600 dark:from-white/10 dark:to-white/10 dark:text-purple-100">
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div>
-          <p className="font-body text-xs font-bold uppercase tracking-[0.14em] text-purple-400 dark:text-purple-200">{label}</p>
-          <p className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{value}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
+const workspaceCopy = {
+  ru: { requests: 'Заявки', shown: 'Показано', reset: 'Сбросить', profile: 'Анкета', history: 'История', close: 'Закрыть заявку', noMatches: 'Ничего не найдено', tryFilters: 'Попробуйте изменить поиск или фильтры.', choose: 'Откройте заявку, чтобы назначить урок и посмотреть анкету.', result: 'Результат теста', afterLesson: 'После урока', status: 'Статус заявки', savedAt: 'Заявка создана', details: 'Подробнее о тесте', years: 'лет' },
+  ua: { requests: 'Заявки', shown: 'Показано', reset: 'Скинути', profile: 'Анкета', history: 'Історія', close: 'Закрити заявку', noMatches: 'Нічого не знайдено', tryFilters: 'Спробуйте змінити пошук або фільтри.', choose: 'Відкрийте заявку, щоб призначити урок і переглянути анкету.', result: 'Результат тесту', afterLesson: 'Після уроку', status: 'Статус заявки', savedAt: 'Заявку створено', details: 'Докладніше про тест', years: 'років' },
+  en: { requests: 'Requests', shown: 'Showing', reset: 'Reset', profile: 'Profile', history: 'History', close: 'Close request', noMatches: 'No matches', tryFilters: 'Try changing your search or filters.', choose: 'Open a request to schedule a lesson and view the profile.', result: 'Test result', afterLesson: 'After the lesson', status: 'Request status', savedAt: 'Request created', details: 'More test details', years: 'years' },
+};
 
 function DetailRow({ label, value }: { label: string; value: string | number | null }) {
-  return (
-    <div>
-      <p className="font-body text-xs font-black uppercase tracking-[0.12em] text-purple-400 dark:text-purple-300">{label}</p>
-      <p className="mt-1 break-words font-body text-sm font-bold text-purple-700 dark:text-purple-100">{value || '—'}</p>
-    </div>
-  );
+  return <div className="trial-admin__detail-row"><dt>{label}</dt><dd>{value ?? '—'}</dd></div>;
 }
 
-function FilterSelect({ value, onChange, options }: { value: string; onChange: (value: string) => void; options: Array<{ value: string; label: string }> }) {
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="h-auto rounded-2xl border border-purple-100 bg-white/85 px-3 py-3 font-body text-sm font-bold text-purple-700 shadow-sm outline-none transition focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-white/10 dark:text-purple-100">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent className="rounded-2xl border-2 border-purple-100 bg-white/95 p-1 shadow-xl shadow-purple-100/60 backdrop-blur-xl dark:border-purple-700 dark:bg-[#1b0c2f]">
-        {options.map(option => (
-          <SelectItem key={option.value} value={option.value} className="rounded-xl font-body text-sm font-bold text-purple-700 focus:bg-pink-50 dark:text-purple-100 dark:focus:bg-white/10">
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
+function StatusBadge({ status, label }: { status: TrialBookingStatus; label: string }) {
+  return <span className="trial-admin__badge" data-status={status}>{label}</span>;
+}
+
+function FilterSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: Array<{ value: string; label: string }> }) {
+  return <Select value={value} onValueChange={onChange}>
+    <SelectTrigger aria-label={label} className="trial-admin__picker"><SelectValue /></SelectTrigger>
+    <SelectContent className="trial-admin-menu" position="popper" sideOffset={6} collisionPadding={16}>
+      {options.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+    </SelectContent>
+  </Select>;
 }
 
 export default function TrialLessonsAdmin({ lang }: { lang: Lang }) {
   const labels = copy[lang];
+  const ui = workspaceCopy[lang];
+  const reducedMotion = useReducedMotion();
+  const readerRef = useRef<HTMLElement>(null);
+  const [tab, setTab] = useState<'lesson' | 'profile' | 'history'>('lesson');
   const [bookings, setBookings] = useState<TrialBookingRecord[]>([]);
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -356,7 +367,33 @@ export default function TrialLessonsAdmin({ lang }: { lang: Lang }) {
   });
   const [draft, setDraft] = useState<TrialBookingUpdate>({});
 
-  const selected = bookings.find(booking => booking.id === selectedId) || bookings[0];
+  const filtered = useMemo(() => {
+    const search = filters.search.trim().toLowerCase();
+    return bookings.filter(booking => {
+      const matchesSearch = !search
+        || booking.parent_name.toLowerCase().includes(search)
+        || booking.child_name.toLowerCase().includes(search)
+        || booking.parent_email.toLowerCase().includes(search);
+      return matchesSearch
+        && (filters.status === 'all' || booking.status === filters.status)
+        && (!filters.date || booking.selected_date === filters.date)
+        && (filters.language === 'all' || booking.preferred_language === filters.language)
+        && (filters.recommendation === 'all' || booking.preliminary_recommendation === filters.recommendation);
+    });
+  }, [bookings, filters]);
+
+
+  const selected = selectedId === '' ? undefined : filtered.find(booking => booking.id === selectedId) || filtered[0];
+  const hasFilters = Object.entries(filters).some(([key, value]) => key === 'search' || key === 'date' ? Boolean(value) : value !== 'all');
+  const resetFilters = () => setFilters({ status: 'all', date: '', language: 'all', recommendation: 'all', search: '' });
+  const selectBooking = (id: string) => {
+    setSelectedId(id);
+    setMessage('');
+    setError('');
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      window.requestAnimationFrame(() => readerRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }));
+    }
+  };
   const confirmationState = selected
     ? getTrialConfirmationState({
         status: selected.status,
@@ -377,7 +414,7 @@ export default function TrialLessonsAdmin({ lang }: { lang: Lang }) {
     try {
       const rows = await loadTrialBookings();
       setBookings(rows);
-      setSelectedId(current => current || rows[0]?.id || '');
+      setSelectedId(current => current === null ? rows[0]?.id || null : current);
     } catch {
       setError(labels.error);
     } finally {
@@ -401,20 +438,6 @@ export default function TrialLessonsAdmin({ lang }: { lang: Lang }) {
     });
   }, [selected]);
 
-  const filtered = useMemo(() => {
-    const search = filters.search.trim().toLowerCase();
-    return bookings.filter(booking => {
-      const matchesSearch = !search
-        || booking.parent_name.toLowerCase().includes(search)
-        || booking.child_name.toLowerCase().includes(search)
-        || booking.parent_email.toLowerCase().includes(search);
-      return matchesSearch
-        && (filters.status === 'all' || booking.status === filters.status)
-        && (!filters.date || booking.selected_date === filters.date)
-        && (filters.language === 'all' || booking.preferred_language === filters.language)
-        && (filters.recommendation === 'all' || booking.preliminary_recommendation === filters.recommendation);
-    });
-  }, [bookings, filters]);
 
   const stats = useMemo(() => ({
     new: bookings.filter(booking => booking.status === 'submitted').length,
@@ -476,213 +499,121 @@ export default function TrialLessonsAdmin({ lang }: { lang: Lang }) {
   };
 
   return (
-    <motion.div key="trial-lessons" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}>
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="font-display text-3xl font-black text-purple-700 dark:text-purple-100">{labels.title}</h2>
-          <p className="mt-1 max-w-2xl font-body text-sm font-semibold text-purple-500 dark:text-purple-200">{labels.subtitle}</p>
+    <motion.div className="trial-admin" initial={reducedMotion ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <div className="trial-admin__overview">
+        <div className="trial-admin__stats">
+          {[
+            { label: labels.new, value: stats.new, icon: UserRound, tone: 'violet', active: filters.status === 'submitted', onClick: () => setFilters(current => ({ ...current, status: current.status === 'submitted' ? 'all' : 'submitted' })) },
+            { label: labels.confirmed, value: stats.confirmed, icon: CheckCircle2, tone: 'mint', active: filters.status === 'confirmed', onClick: () => setFilters(current => ({ ...current, status: current.status === 'confirmed' ? 'all' : 'confirmed' })) },
+            { label: labels.today, value: stats.today, icon: CalendarDays, tone: 'peach', active: filters.date === todayIso(), onClick: () => setFilters(current => ({ ...current, date: current.date === todayIso() ? '' : todayIso() })) },
+            { label: labels.converted, value: stats.converted, icon: GraduationCap, tone: 'blue', active: filters.status === 'converted', onClick: () => setFilters(current => ({ ...current, status: current.status === 'converted' ? 'all' : 'converted' })) },
+          ].map(({ label, value, icon: Icon, tone, active, onClick }) => (
+            <button key={tone} type="button" className="trial-admin__stat" data-tone={tone} aria-pressed={active} onClick={onClick}>
+              <span className="trial-admin__stat-icon"><Icon size={20} aria-hidden="true" /></span>
+              <span><span className="trial-admin__stat-label">{label}</span><strong>{value}</strong></span>
+            </button>
+          ))}
         </div>
-        <button
-          type="button"
-          onClick={load}
-          className="inline-flex items-center justify-center gap-2 rounded-2xl border border-purple-200 bg-white/70 px-4 py-2 font-body text-sm font-bold text-purple-600 transition hover:bg-purple-50 dark:border-purple-700 dark:bg-white/10 dark:text-purple-100"
-        >
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Clock3 className="h-4 w-4" aria-hidden="true" />}
-          {labels.reload}
+      </div>
+
+      <div className="trial-admin__toolbar">
+        <label className="trial-admin__search">
+          <Search size={18} aria-hidden="true" />
+          <input type="search" value={filters.search} onChange={event => setFilters(current => ({ ...current, search: event.target.value }))} placeholder={labels.search} aria-label={labels.search} />
+        </label>
+        <button type="button" onClick={() => void load()} disabled={loading || saving} className="trial-admin__button trial-admin__button--quiet">
+          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} aria-hidden="true" />{labels.reload}
         </button>
       </div>
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label={labels.new} value={stats.new} icon={UserRound} />
-        <StatCard label={labels.confirmed} value={stats.confirmed} icon={CheckCircle2} />
-        <StatCard label={labels.today} value={stats.today} icon={CalendarDays} />
-        <StatCard label={labels.converted} value={stats.converted} icon={StickyNote} />
+      <div className="trial-admin__filters" role="group" aria-label={lang === 'en' ? 'Request filters' : lang === 'ua' ? 'Фільтри заявок' : 'Фильтры заявок'}>
+        <FilterSelect label={labels.status} value={filters.status} onChange={value => setFilters(current => ({ ...current, status: value as FilterState['status'] }))} options={[{ value: 'all', label: `${labels.status}: ${labels.all}` }, ...statuses.map(status => ({ value: status, label: labels.statuses[status] }))]} />
+        <DatePicker id="trial-filter-date" label={labels.date} value={filters.date} lang={lang} className="trial-admin__picker trial-admin__date-time-trigger" popoverClassName="admin-schedule admin-schedule-picker-popup" compact onChange={date => setFilters(current => ({ ...current, date }))} />
+        <FilterSelect label={labels.language} value={filters.language} onChange={value => setFilters(current => ({ ...current, language: value as FilterState['language'] }))} options={[{ value: 'all', label: `${labels.language}: ${labels.all}` }, ...(['ru', 'ua', 'en'] as const).map(value => ({ value, label: labels.languages[value] }))]} />
+        <FilterSelect label={labels.recommendation} value={filters.recommendation} onChange={value => setFilters(current => ({ ...current, recommendation: value as FilterState['recommendation'] }))} options={[{ value: 'all', label: `${labels.recommendation}: ${labels.all}` }, ...recommendations.map(value => ({ value, label: value }))]} />
       </div>
 
-      <div className="mb-6 grid gap-3 rounded-3xl border border-white/70 bg-white/60 p-4 shadow-lg shadow-purple-100/30 dark:border-purple-700 dark:bg-white/10 dark:shadow-black/20 md:grid-cols-5">
-        <label className="md:col-span-2">
-          <span className="sr-only">{labels.search}</span>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-300" aria-hidden="true" />
-            <input
-              value={filters.search}
-              onChange={event => setFilters(current => ({ ...current, search: event.target.value }))}
-              placeholder={labels.search}
-              className="w-full rounded-2xl border border-purple-100 bg-white/80 py-3 pl-10 pr-3 font-body text-sm font-semibold text-purple-700 outline-none focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-white/10 dark:text-purple-100"
-            />
+      {message && <div role="status" className="trial-admin__feedback trial-admin__feedback--success"><CheckCircle2 size={17} aria-hidden="true" />{message}</div>}
+      {error && <div role="alert" className="trial-admin__feedback trial-admin__feedback--error"><XCircle size={17} aria-hidden="true" />{error}</div>}
+
+      <div className="trial-admin__layout">
+        <section className="trial-admin__list-panel" aria-label={ui.requests}>
+          <div className="trial-admin__list-heading"><h3>{ui.requests}<span>{filtered.length}</span></h3>{hasFilters && <button type="button" className="trial-admin__reset" onClick={resetFilters}><X size={13} aria-hidden="true" />{ui.reset}</button>}</div>
+          <div className="trial-admin__list" aria-busy={loading}>
+            {loading ? <div className="trial-admin__empty" role="status"><Loader2 size={24} className="animate-spin" aria-hidden="true" /><p>{labels.loading}</p></div>
+              : !filtered.length ? <div className="trial-admin__empty"><Search size={28} aria-hidden="true" /><h4>{hasFilters ? ui.noMatches : labels.empty}</h4>{hasFilters && <><p>{ui.tryFilters}</p><button type="button" className="trial-admin__button trial-admin__button--quiet" onClick={resetFilters}>{ui.reset}</button></>}</div>
+              : filtered.map(booking => <button type="button" key={booking.id} className="trial-admin__request" disabled={saving} aria-pressed={selected?.id === booking.id} onClick={() => selectBooking(booking.id)}>
+                <span className="trial-admin__request-top"><UserPortrait name={booking.child_name} size={44} /><span className="trial-admin__identity"><strong>{booking.child_name}</strong><span>{labels.age}: {booking.child_age} · {booking.preliminary_recommendation}</span></span><ChevronRight size={16} aria-hidden="true" /></span>
+                <span className="trial-admin__parent"><span>{booking.parent_name}</span><small>{booking.parent_email}</small></span>
+                <span className="trial-admin__request-bottom"><span><CalendarDays size={13} aria-hidden="true" /><time dateTime={booking.selected_date}>{dateLabel(booking.selected_date, lang)}</time><b>{timeLabel(booking.selected_time)}</b></span><StatusBadge status={booking.status} label={labels.statuses[booking.status]} /></span>
+              </button>)}
           </div>
-        </label>
-        <FilterSelect value={filters.status} onChange={value => setFilters(current => ({ ...current, status: value as FilterState['status'] }))} options={[{ value: 'all', label: `${labels.status}: ${labels.all}` }, ...statuses.map(status => ({ value: status, label: labels.statuses[status] }))]} />
-        <div className="relative">
-          <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-300" aria-hidden="true" />
-          <input type="text" inputMode="numeric" value={filters.date} onChange={event => setFilters(current => ({ ...current, date: event.target.value }))} placeholder="YYYY-MM-DD" className="w-full rounded-2xl border border-purple-100 bg-white/85 py-3 pl-10 pr-10 font-body text-sm font-bold text-purple-700 shadow-sm outline-none transition placeholder:text-purple-300 focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-white/10 dark:text-purple-100" aria-label={labels.date} />
-          {filters.date && <button type="button" onClick={() => setFilters(current => ({ ...current, date: '' }))} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-purple-300 transition hover:bg-purple-50 hover:text-purple-600">×</button>}
-        </div>
-        <FilterSelect value={filters.language} onChange={value => setFilters(current => ({ ...current, language: value as FilterState['language'] }))} options={[{ value: 'all', label: `${labels.language}: ${labels.all}` }, { value: 'ru', label: labels.languages.ru }, { value: 'ua', label: labels.languages.ua }, { value: 'en', label: labels.languages.en }]} />
-        <div className="md:col-span-5">
-          <FilterSelect value={filters.recommendation} onChange={value => setFilters(current => ({ ...current, recommendation: value as FilterState['recommendation'] }))} options={[{ value: 'all', label: `${labels.recommendation}: ${labels.all}` }, ...recommendations.map(recommendation => ({ value: recommendation, label: recommendation }))]} />
-        </div>
-      </div>
+          <div className="trial-admin__list-footer">{ui.shown} {filtered.length} / {bookings.length}</div>
+        </section>
 
-      {message && <div className="mb-4 rounded-2xl bg-green-50 px-4 py-3 font-body text-sm font-bold text-green-700 dark:bg-green-950/30 dark:text-green-100">{message}</div>}
-      {error && <div className="mb-4 rounded-2xl bg-red-50 px-4 py-3 font-body text-sm font-bold text-red-700 dark:bg-red-950/30 dark:text-red-100">{error}</div>}
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(360px,0.7fr)]">
-        <div className="overflow-hidden rounded-3xl border border-white/70 bg-white/70 shadow-xl shadow-purple-100/40 dark:border-purple-700 dark:bg-white/10 dark:shadow-black/20">
-          {loading ? (
-            <div className="flex items-center justify-center gap-3 p-12 font-body font-bold text-purple-500 dark:text-purple-100">
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-              {labels.loading}
+        <section ref={readerRef} className="trial-admin__reader" aria-label={labels.details}>
+          {!selected ? <div className="trial-admin__empty trial-admin__empty--reader"><span className="trial-admin__empty-icon"><ClipboardList size={30} aria-hidden="true" /></span><h3>{labels.select}</h3><p>{ui.choose}</p></div> : <div key={selected.id} className="trial-admin__reader-content">
+            <header className="trial-admin__profile-header">
+              <UserPortrait name={selected.child_name} size={64} />
+              <div className="trial-admin__profile-title"><span className="trial-admin__eyebrow">{labels.details}</span><h3>{selected.child_name}</h3><p>{labels.age}: {selected.child_age} · {selected.preliminary_recommendation}</p></div>
+              <div className="trial-admin__profile-actions"><StatusBadge status={selected.status} label={labels.statuses[selected.status]} /><button type="button" disabled={saving} aria-label={ui.close} className="trial-admin__icon-button" onClick={() => setSelectedId('')}><X size={18} aria-hidden="true" /></button></div>
+            </header>
+            <div className="trial-admin__tabs" role="tablist" aria-label={labels.details}>
+              {([{ id: 'lesson', label: labels.lesson, icon: CalendarDays }, { id: 'profile', label: ui.profile, icon: Users }, { id: 'history', label: ui.history, icon: BellRing }] as const).map(({ id, label, icon: Icon }, index) => <button key={id} type="button" role="tab" id={`trial-tab-${id}`} aria-controls={`trial-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} onKeyDown={event => {
+                const tabs = ['lesson', 'profile', 'history'] as const;
+                const next = event.key === 'ArrowRight' ? (index + 1) % 3 : event.key === 'ArrowLeft' ? (index + 2) % 3 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : -1;
+                if (next !== -1) { event.preventDefault(); setTab(tabs[next]); document.getElementById(`trial-tab-${tabs[next]}`)?.focus(); }
+              }}><Icon size={16} aria-hidden="true" />{label}</button>)}
             </div>
-          ) : filtered.length === 0 ? (
-            <div className="p-12 text-center font-display text-xl font-black text-purple-600 dark:text-purple-100">{labels.empty}</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px]">
-                <thead>
-                  <tr className="border-b border-purple-100 bg-white/50 dark:border-purple-700 dark:bg-white/10">
-                    {[labels.child, labels.parent, labels.age, labels.recommendation, labels.date, labels.time, labels.language, labels.status, labels.created].map(header => (
-                      <th key={header} className="px-4 py-3 text-left font-display text-xs font-black uppercase tracking-[0.12em] text-purple-500 dark:text-purple-200">{header}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map(booking => (
-                    <tr
-                      key={booking.id}
-                      onClick={() => setSelectedId(booking.id)}
-                      className={`cursor-pointer border-b border-purple-50 transition hover:bg-pink-50/70 dark:border-purple-800 dark:hover:bg-white/10 ${selected?.id === booking.id ? 'bg-purple-50 dark:bg-white/10' : 'bg-white/20'}`}
-                    >
-                      <td className="px-4 py-4 font-body text-sm font-black text-purple-700 dark:text-purple-100">{booking.child_name}</td>
-                      <td className="px-4 py-4">
-                        <p className="font-body text-sm font-bold text-purple-700 dark:text-purple-100">{booking.parent_name}</p>
-                        <p className="font-body text-xs font-semibold text-purple-400 dark:text-purple-300">{booking.parent_email}</p>
-                      </td>
-                      <td className="px-4 py-4 font-body text-sm font-bold text-purple-600 dark:text-purple-100">{booking.child_age}</td>
-                      <td className="px-4 py-4 font-body text-sm font-bold text-purple-600 dark:text-purple-100">{booking.preliminary_recommendation}</td>
-                      <td className="px-4 py-4 font-body text-sm font-bold text-purple-600 dark:text-purple-100">{dateLabel(booking.selected_date, lang)}</td>
-                      <td className="px-4 py-4 font-body text-sm font-bold text-purple-600 dark:text-purple-100">{timeLabel(booking.selected_time)}</td>
-                      <td className="px-4 py-4 font-body text-sm font-bold text-purple-600 dark:text-purple-100">{labels.languages[booking.preferred_language]}</td>
-                      <td className="px-4 py-4">
-                        <span className="rounded-full bg-pink-100 px-3 py-1 font-body text-xs font-black text-pink-600 dark:bg-pink-500/20 dark:text-pink-100">{labels.statuses[booking.status]}</span>
-                      </td>
-                      <td className="px-4 py-4 font-body text-xs font-bold text-purple-400 dark:text-purple-300">{timestampLabel(booking.created_at, lang)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+            <div key={tab} role="tabpanel" id={`trial-panel-${tab}`} aria-labelledby={`trial-tab-${tab}`} className="trial-admin__tab-panel">
+              {tab === 'lesson' && <>
+                <section className="trial-admin__section">
+                  <div className="trial-admin__section-heading"><h4><CalendarDays size={17} aria-hidden="true" />{labels.lesson}</h4><span className="trial-admin__timezone"><Globe2 size={13} aria-hidden="true" />{selected.timezone}</span></div>
+                  <div className="trial-admin__field-grid">
+                    <div className="trial-admin__field"><label htmlFor="trial-lesson-date">{labels.date}</label><DatePicker id="trial-lesson-date" label={labels.date} value={draft.selected_date || ''} lang={lang} className="trial-admin__picker trial-admin__date-time-trigger" popoverClassName="admin-schedule admin-schedule-picker-popup" compact clearable={false} disabled={saving} onChange={date => setDraft(current => ({ ...current, selected_date: date }))} /></div>
+                    <div className="trial-admin__field"><label htmlFor="trial-lesson-time">{labels.time}</label><ConferenceTime id="trial-lesson-time" label={labels.time} value={draft.selected_time || ''} lang={lang} triggerClassName="trial-admin__picker trial-admin__date-time-trigger" popoverClassName="admin-schedule admin-schedule-picker-popup" optionsClassName="admin-schedule-options admin-schedule-time-options" disabled={saving} onChange={time => setDraft(current => ({ ...current, selected_time: time }))} /></div>
+                  </div>
+                  <div className="trial-admin__field"><label htmlFor="trial-lesson-url">{labels.lessonUrlLabel}</label><input id="trial-lesson-url" type="url" value={draft.lesson_url || ''} disabled={saving} onChange={event => setDraft(current => ({ ...current, lesson_url: event.target.value }))} placeholder="https://meet.google.com/xxx-xxxx-xxx" aria-describedby="trial-link-hint" className="trial-admin__input" /><p id="trial-link-hint" className="trial-admin__hint">{labels.lessonUrlHint}</p></div>
+                  {confirmationBlockMessage && confirmationState.reason !== 'saving' && <p className="trial-admin__hint" id="trial-confirm-hint">{confirmationBlockMessage}</p>}
+                  <button type="button" onClick={() => void confirmWithLink()} disabled={!confirmationState.enabled} aria-describedby={confirmationBlockMessage && confirmationState.reason !== 'saving' ? 'trial-confirm-hint' : undefined} className="trial-admin__button trial-admin__button--confirm">{saving ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={17} aria-hidden="true" />}{labels.confirmSend}</button>
+                </section>
+
+                <section className="trial-admin__section">
+                  <div className="trial-admin__section-heading"><h4><GraduationCap size={18} aria-hidden="true" />{ui.result}</h4></div>
+                  <div className="trial-admin__assessment">
+                    <div><span>{labels.preliminaryLevel}</span><strong>{selected.english_level || '—'}</strong></div>
+                    <div><span>{labels.correctAnswers}</span><strong>{selected.correct_answers == null || selected.total_questions == null ? '—' : `${selected.correct_answers} / ${selected.total_questions}`}</strong></div>
+                    <div><span>{labels.recommendedGroup}</span><strong>{selected.recommended_group || selected.preliminary_recommendation}</strong></div>
+                  </div>
+                  {selected.percentage != null && <div className="trial-admin__progress"><div role="progressbar" aria-label={labels.percentage} aria-valuenow={selected.percentage} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${Math.min(100, Math.max(0, selected.percentage))}%` }} /></div><span>{selected.percentage}%</span></div>}
+                  <details className="trial-admin__test-details"><summary>{ui.details}<ChevronRight size={15} aria-hidden="true" /></summary><dl className="trial-admin__detail-grid"><DetailRow label={labels.ageGroup} value={selected.age_group || labels.notProvided} /><DetailRow label={labels.testVersion} value={selected.test_version || labels.notProvided} /><DetailRow label={labels.score} value={selected.assessment_score} /></dl></details>
+                  <h5 className="trial-admin__subheading">{ui.afterLesson}</h5>
+                  <div className="trial-admin__field-grid">
+                    <div className="trial-admin__field"><label htmlFor="trial-teacher-level">{labels.teacherLevel}</label><input id="trial-teacher-level" value={draft.teacher_confirmed_level || ''} disabled={saving} onChange={event => setDraft(current => ({ ...current, teacher_confirmed_level: event.target.value }))} placeholder="—" className="trial-admin__input" /></div>
+                    <div className="trial-admin__field"><label htmlFor="trial-teacher-direction">{labels.teacherDirection}</label><input id="trial-teacher-direction" value={draft.teacher_confirmed_direction || ''} disabled={saving} onChange={event => setDraft(current => ({ ...current, teacher_confirmed_direction: event.target.value }))} placeholder="—" className="trial-admin__input" /></div>
+                  </div>
+                </section>
+
+                <section className="trial-admin__section">
+                  <div className="trial-admin__section-heading"><h4><StickyNote size={17} aria-hidden="true" />{labels.actions}</h4></div>
+                  <span className="trial-admin__field-label">{ui.status}</span>
+                  <div className="trial-admin__statuses" role="group" aria-label={ui.status}>
+                    {statuses.map(status => <button type="button" key={status} aria-pressed={selected.status === status} data-status={status} onClick={() => status === 'confirmed' ? void confirmWithLink() : void savePatch({ status })} disabled={saving || selected.status === status || (status === 'confirmed' && !confirmationState.enabled)}>{selected.status === status && <CheckCircle2 size={14} aria-hidden="true" />}{labels.statuses[status]}</button>)}
+                  </div>
+                  <div className="trial-admin__field"><label htmlFor="trial-internal-notes">{labels.internalNotes}</label><textarea id="trial-internal-notes" value={draft.internal_notes || ''} disabled={saving} onChange={event => setDraft(current => ({ ...current, internal_notes: event.target.value }))} rows={3} placeholder={labels.internalNotes} className="trial-admin__input" /></div>
+                </section>
+              </>}
+
+              {tab === 'profile' && <>
+                <section className="trial-admin__section"><div className="trial-admin__section-heading"><h4><Users size={17} aria-hidden="true" />{labels.parentBlock}</h4></div><dl className="trial-admin__detail-grid"><DetailRow label={labels.parent} value={selected.parent_name} /><DetailRow label="Email" value={selected.parent_email} /><DetailRow label={labels.phone} value={selected.parent_phone || labels.notProvided} /><DetailRow label={labels.language} value={labels.languages[selected.preferred_language]} /></dl></section>
+                <section className="trial-admin__section"><div className="trial-admin__section-heading"><h4><UserRound size={17} aria-hidden="true" />{labels.childBlock}</h4></div><dl className="trial-admin__detail-grid"><DetailRow label={labels.child} value={selected.child_name} /><DetailRow label={labels.age} value={selected.child_age} /><DetailRow label={labels.grade} value={selected.school_grade} /><DetailRow label={labels.experience} value={labels.experiences[selected.english_experience]} /></dl><dl className="trial-admin__parent-notes"><DetailRow label={labels.notes} value={selected.parent_notes || labels.notProvided} /></dl></section>
+                <section className="trial-admin__section"><div className="trial-admin__section-heading"><h4><CheckCircle2 size={17} aria-hidden="true" />{labels.consents}</h4></div><dl className="trial-admin__detail-grid"><DetailRow label={labels.privacy} value={timestampLabel(selected.privacy_accepted_at, lang)} /><DetailRow label={labels.guardian} value={timestampLabel(selected.guardian_confirmed_at, lang)} /><DetailRow label={labels.marketing} value={selected.marketing_consent_at ? timestampLabel(selected.marketing_consent_at, lang) : labels.noMarketing} /></dl></section>
+              </>}
+              {tab === 'history' && <><dl className="trial-admin__created"><DetailRow label={ui.savedAt} value={timestampLabel(selected.created_at, lang)} /></dl><TrialNotificationHistory bookingId={selected.id} lang={lang} /></>}
             </div>
-          )}
-        </div>
-
-        <aside className="rounded-3xl border border-white/70 bg-white/75 p-5 shadow-xl shadow-purple-100/40 dark:border-purple-700 dark:bg-white/10 dark:shadow-black/20">
-          {!selected ? (
-            <div className="flex min-h-[260px] items-center justify-center text-center font-body font-bold text-purple-500 dark:text-purple-100">{labels.select}</div>
-          ) : (
-            <div className="space-y-5">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{labels.details}</h3>
-                  <p className="mt-1 font-body text-sm font-bold text-purple-400 dark:text-purple-300">{selected.child_name} · {labels.statuses[selected.status]}</p>
-                </div>
-                <button type="button" onClick={() => setSelectedId('')} className="rounded-full p-2 text-purple-300 transition hover:bg-purple-50 hover:text-purple-600 dark:hover:bg-white/10">
-                  <XCircle className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </div>
-
-              <section className="grid gap-3 rounded-3xl bg-pink-50/80 p-4 dark:bg-white/10">
-                <h4 className="font-display text-lg font-black text-purple-700 dark:text-purple-100">{labels.parentBlock}</h4>
-                <DetailRow label={labels.parent} value={selected.parent_name} />
-                <DetailRow label="Email" value={selected.parent_email} />
-                <DetailRow label={labels.phone} value={selected.parent_phone || labels.notProvided} />
-                <DetailRow label={labels.language} value={labels.languages[selected.preferred_language]} />
-              </section>
-
-              <section className="grid gap-3 rounded-3xl bg-blue-50/80 p-4 dark:bg-white/10">
-                <h4 className="font-display text-lg font-black text-purple-700 dark:text-purple-100">{labels.childBlock}</h4>
-                <DetailRow label={labels.child} value={selected.child_name} />
-                <DetailRow label={labels.age} value={selected.child_age} />
-                <DetailRow label={labels.grade} value={selected.school_grade} />
-                <DetailRow label={labels.experience} value={labels.experiences[selected.english_experience]} />
-                <DetailRow label={labels.notes} value={selected.parent_notes || labels.notProvided} />
-              </section>
-
-              <section className="grid gap-3 rounded-3xl bg-purple-50/80 p-4 dark:bg-white/10">
-                <h4 className="font-display text-lg font-black text-purple-700 dark:text-purple-100">{labels.assessment}</h4>
-                <DetailRow label={labels.recommendation} value={selected.preliminary_recommendation} />
-                <DetailRow label={labels.score} value={selected.assessment_score} />
-                <input value={draft.teacher_confirmed_level || ''} onChange={event => setDraft(current => ({ ...current, teacher_confirmed_level: event.target.value }))} placeholder={labels.teacherLevel} className="rounded-2xl border border-purple-100 bg-white/80 px-3 py-2 font-body text-sm font-semibold text-purple-700 outline-none focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-[#1b0c2f] dark:text-purple-100" />
-                <input value={draft.teacher_confirmed_direction || ''} onChange={event => setDraft(current => ({ ...current, teacher_confirmed_direction: event.target.value }))} placeholder={labels.teacherDirection} className="rounded-2xl border border-purple-100 bg-white/80 px-3 py-2 font-body text-sm font-semibold text-purple-700 outline-none focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-[#1b0c2f] dark:text-purple-100" />
-              </section>
-
-              <section className="grid gap-3 rounded-3xl bg-green-50/80 p-4 dark:bg-white/10">
-                <h4 className="font-display text-lg font-black text-purple-700 dark:text-purple-100">{labels.lesson}</h4>
-                <input type="date" value={draft.selected_date || ''} onChange={event => setDraft(current => ({ ...current, selected_date: event.target.value }))} className="rounded-2xl border border-purple-100 bg-white/80 px-3 py-2 font-body text-sm font-semibold text-purple-700 outline-none focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-[#1b0c2f] dark:text-purple-100" aria-label={labels.date} />
-                <input type="time" value={draft.selected_time || ''} onChange={event => setDraft(current => ({ ...current, selected_time: event.target.value }))} className="rounded-2xl border border-purple-100 bg-white/80 px-3 py-2 font-body text-sm font-semibold text-purple-700 outline-none focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-[#1b0c2f] dark:text-purple-100" aria-label={labels.time} />
-                <DetailRow label={labels.timezone} value={selected.timezone} />
-                <label className="font-body text-xs font-black uppercase tracking-wide text-purple-500 dark:text-purple-200" htmlFor="trial-lesson-url">{labels.lessonUrlLabel}</label>
-                <input
-                  id="trial-lesson-url"
-                  type="url"
-                  required
-                  value={draft.lesson_url || ''}
-                  onChange={event => setDraft(current => ({ ...current, lesson_url: event.target.value }))}
-                  placeholder="https://meet.google.com/xxx-xxxx-xxx"
-                  className="rounded-2xl border border-purple-100 bg-white/80 px-3 py-2 font-body text-sm font-semibold text-purple-700 outline-none focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-[#1b0c2f] dark:text-purple-100"
-                />
-                <p className="font-body text-xs font-semibold text-purple-400 dark:text-purple-300">{labels.lessonUrlHint}</p>
-                {confirmationBlockMessage && confirmationState.reason !== 'saving' && (
-                  <p className="font-body text-xs font-bold text-red-500 dark:text-red-200">{confirmationBlockMessage}</p>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void confirmWithLink()}
-                  disabled={!confirmationState.enabled}
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-green-500 px-4 py-3 font-display text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
-                >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
-                  {labels.confirmSend}
-                </button>
-              </section>
-
-              <section className="grid gap-3 rounded-3xl bg-yellow-50/80 p-4 dark:bg-white/10">
-                <h4 className="font-display text-lg font-black text-purple-700 dark:text-purple-100">{labels.consents}</h4>
-                <DetailRow label={labels.privacy} value={timestampLabel(selected.privacy_accepted_at, lang)} />
-                <DetailRow label={labels.guardian} value={timestampLabel(selected.guardian_confirmed_at, lang)} />
-                <DetailRow label={labels.marketing} value={selected.marketing_consent_at ? timestampLabel(selected.marketing_consent_at, lang) : labels.noMarketing} />
-              </section>
-
-              <section className="grid gap-3 rounded-3xl bg-white/70 p-4 dark:bg-white/10">
-                <h4 className="font-display text-lg font-black text-purple-700 dark:text-purple-100">{labels.actions}</h4>
-                <div className="grid grid-cols-2 gap-2">
-                  {statuses.map(status => (
-                    <button
-                      key={status}
-                      type="button"
-                      onClick={() => status === 'confirmed' ? void confirmWithLink() : void savePatch({ status })}
-                      disabled={saving || selected.status === status || (status === 'confirmed' && !confirmationState.enabled)}
-                      className={`rounded-2xl px-3 py-2 font-body text-xs font-black transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-pink-100 disabled:cursor-not-allowed disabled:opacity-60 ${selected.status === status ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white' : 'bg-purple-50 text-purple-600 hover:bg-pink-50 dark:bg-white/10 dark:text-purple-100'}`}
-                    >
-                      {labels.statuses[status]}
-                    </button>
-                  ))}
-                </div>
-                <textarea value={draft.internal_notes || ''} onChange={event => setDraft(current => ({ ...current, internal_notes: event.target.value }))} rows={4} placeholder={labels.internalNotes} className="rounded-2xl border border-purple-100 bg-white/80 px-3 py-2 font-body text-sm font-semibold text-purple-700 outline-none focus:border-pink-300 focus:ring-4 focus:ring-pink-100 dark:border-purple-700 dark:bg-[#1b0c2f] dark:text-purple-100" />
-                <button
-                  type="button"
-                  onClick={saveDraft}
-                  disabled={saving}
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-pink-400 to-purple-400 px-4 py-3 font-display text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0"
-                >
-                  {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  {labels.save}
-                </button>
-              </section>
-
-              <TrialNotificationHistory bookingId={selected.id} lang={lang} />
-            </div>
-          )}
-        </aside>
+            <footer className="trial-admin__save-bar"><span><Clock3 size={14} aria-hidden="true" />{timestampLabel(selected.created_at, lang)}</span><button type="button" onClick={saveDraft} disabled={saving} className="trial-admin__button trial-admin__button--primary">{saving && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}{labels.save}</button></footer>
+          </div>}
+        </section>
       </div>
     </motion.div>
   );

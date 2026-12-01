@@ -1,22 +1,49 @@
-import { useCallback, useRef, useState, useEffect } from 'react';
+import '@/components/admin/AdminTrashButton.css';
+import { UserPortrait } from '@/components/UserPortrait';
+import { useCallback, useRef, useState, useEffect, type ReactNode, type Ref } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Link, useNavigate } from 'react-router-dom';
-import { getCurrentUser, getUsers, grantAccess, revokeAccess, deleteUser, logout, loadAllUsers, friendlyActionError, User, AccessStatus, PaymentStatus } from '../lib/auth';
-import { getStudentSchedule, saveStudentSchedule, loadStudentSchedule, setSlotConducted, deleteScheduleSlot, ScheduleSlot, isActiveScheduleSlot, scheduleSlotTimeValue } from '../lib/schedule';
-import { ensureStudentContent, saveStudentContent, loadStudentContent, ContentItem, ContentType, getStudentRating, fileToDataUrl, uploadContentFile, deleteContentItem, deleteModule, isGradedContentType } from '../lib/content';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { getCurrentUser, getUsers, grantAccess, revokeAccess, deleteUser, logout, loadAllUsers, friendlyActionError, User, PaymentStatus } from '../lib/auth';
+import { ensureStudentContent, saveStudentContent, loadStudentContent, ContentItem, ContentType, getStudentRating, fileToDataUrl, deleteContentItem, deleteModule, isGradedContentType, setStudentContentAccess } from '../lib/content';
 import { Lang, t } from '../lib/i18n';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import AdminStudentSchedules from '@/components/admin/AdminStudentSchedules';
+import AdminLessonDuration from '@/components/admin/AdminLessonDuration';
+import { DatePicker } from '@/components/ui/date-picker';
+import { ConferenceTime } from '@/components/meet-management/ConferenceFields';
+import { adminScheduleCopy, adminLessonDate, adminLessonStatus, adminWeekday, lessonStatuses, localScheduleDate, weekdays } from '@/components/admin/adminScheduleCopy';
+import { scheduleLocale, scheduleTime } from '@/lib/studentSchedule';
+import '@/components/admin/AdminSchedule.css';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
-import { BarChart3, BookOpen, CalendarPlus, CheckCircle2, Loader2, RefreshCw, Search, Trash2, Wand2 } from 'lucide-react';
+import { BarChart3, BookOpen, CalendarDays, CalendarPlus, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Eye, Flag, Gamepad2, Headphones, Layers, Loader2, Lock, NotebookPen, Paperclip, Pencil, Plus, RefreshCw, Search, Star, Trash2, UserRound, Wand2, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { subscribe } from '../lib/storage';
-import ThemeToggle from '../components/ThemeToggle';
-import AdminDictionary from '../components/AdminDictionary';
+import ConferenceManager from '../components/meet-management/ConnectedConferenceManager';
+import { managerCopy } from '../components/meet-management/copy';
+import DashboardHeader from '@/components/DashboardHeader';
+import AdminNotifications from '@/components/admin/AdminNotifications';
+import AdminWelcomeBanner from '@/components/admin/AdminWelcomeBanner';
+import AdminStudentOverview from '@/components/admin/AdminStudentOverview';
+import AdminContentDateTimeField from '@/components/admin/AdminContentDateTimeField';
+import AdminSubscriptions from '@/components/admin/AdminSubscriptions';
+import AdminTeacherReports from '@/components/admin/AdminTeacherReports';
+import LessonAdjustmentModal from '@/components/admin/LessonAdjustmentModal';
+import RefundModal from '@/components/admin/RefundModal';
+import SchoolStudentCenter from '@/components/admin/SchoolStudentCenter';
+import '@/components/admin/AdminStudents.css';
+import '@/components/admin/AdminContent.css';
+import '@/components/StudentSchedule.css';
+import { adminContentCopy } from '@/components/admin/adminContentCopy';
+import ContentAccessSwitch from '@/components/ContentAccessSwitch';
+import { TeacherAvatar } from '@/components/teacher/TeacherAvatar';
+import StudentProfileModal from '@/components/admin/StudentProfileModal';
 import WorkbookBuilder from '../components/WorkbookBuilder';
 import LiveLessonMonitor from '../components/LiveLessonMonitor';
 import TrialLessonsAdmin from '../components/TrialLessonsAdmin';
 import TeachersAdmin from '../components/TeachersAdmin';
 import ConfirmActionModal from '../components/ConfirmActionModal';
-import { giftStars, loadStarProfile, awardStars, findAvatar } from '../lib/stars';
+import { awardStars } from '../lib/stars';
 import { DEFAULT_ELEVENLABS_MODEL_ID, DEFAULT_ELEVENLABS_VOICE_ID, deleteListeningTaskAudio, generateListeningTaskAudio } from '../lib/cardAudio';
 import {
   LessonStatus,
@@ -30,7 +57,7 @@ import {
   TeacherDirectoryItem,
   TeacherLessonPlanBlockInput,
 } from '../lib/teachers';
-import { listWorkbooks, listUnits, listLessons, Workbook, Unit, Lesson } from '../lib/workbooks';
+import { listWorkbooks, listUnits, listUnitsForWorkbooks, listLessons, getLessonById, Workbook, Unit, Lesson } from '../lib/workbooks';
 import { pricingPlanNameKeys, type PricingPlanId } from '../lib/pricingCurrency';
 import {
   buildSubscriptionRows,
@@ -40,27 +67,13 @@ import {
   type SubscriptionFilters,
 } from '../lib/adminSubscriptions';
 import { QUERY_LIMITS } from '../lib/queryCache';
-import { activeSubscriptionStatus, billingStatusClass, billingStatusLabel, hasConfirmedStripePayment } from '../lib/subscriptionStatus';
+import { activeSubscriptionStatus, billingStatusLabel } from '../lib/subscriptionStatus';
 
-// Small inline avatar that shows the equipped shop avatar or the name initial
 function UserAvatar({ user, size = 'md' }: { user: { name: string; avatarId?: string | null }; size?: 'sm' | 'md' | 'lg' }) {
-  const a = findAvatar(user.avatarId);
-  const cls = size === 'lg' ? 'w-14 h-14 text-2xl rounded-2xl' : size === 'sm' ? 'w-8 h-8 text-sm rounded-full' : 'w-9 h-9 text-sm rounded-full';
-  const emojiSize = size === 'lg' ? '2rem' : size === 'sm' ? '1.25rem' : '1.4rem';
-  return (
-    <div className={`${cls} bg-gradient-to-br from-pink-300 to-purple-400 flex items-center justify-center font-display font-black text-white shadow-sm flex-shrink-0 overflow-hidden`}>
-      {a
-        ? a.imageSrc
-          ? <img src={a.imageSrc} alt="" className="h-full w-full object-contain" />
-          : <span style={{ fontSize: emojiSize, lineHeight: 1 }}>{a.emoji}</span>
-        : user.name[0].toUpperCase()}
-    </div>
-  );
+  return <UserPortrait name={user.name} avatarId={user.avatarId} size={{ sm: 32, md: 36, lg: 56 }[size]} />;
 }
 
-const DAYS_EN = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
-
-type Section = 'students' | 'studentCenter' | 'subscriptions' | 'teachers' | 'content' | 'schedule' | 'trialLessons' | 'workbooks' | 'live' | 'teacherReports';
+type Section = 'conferences' | 'students' | 'studentCenter' | 'subscriptions' | 'teachers' | 'content' | 'schedule' | 'trialLessons' | 'workbooks' | 'live' | 'teacherReports';
 type ContentTargetMode = 'current' | 'all' | 'selected';
 type StripePaymentRow = {
   id: string;
@@ -105,327 +118,64 @@ type StripeRefundRow = {
 };
 
 // ---- Helpers ----
-function StarPicker({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+function StarPicker({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   const [hover, setHover] = useState(0);
+  const displayedGrade = hover || value;
+
   return (
-    <div className="flex gap-1">
-      {[1,2,3,4,5].map(s => (
-        <button key={s} type="button"
-          onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(0)} onClick={() => onChange(s)}
-          className={`text-3xl transition-transform hover:scale-110 ${s <= (hover || value) ? 'text-yellow-400' : 'text-gray-200'}`}>★</button>
-      ))}
+    <div className="admin-content__stars" role="group" aria-label={label}>
+      <div className="admin-content__star-buttons" onMouseLeave={() => setHover(0)}>
+        {[1, 2, 3, 4, 5].map(stars => (
+          <button key={stars} type="button" aria-label={`${stars}/5`} aria-pressed={stars === value}
+            onMouseEnter={() => setHover(stars)} onClick={() => onChange(stars)}
+            data-filled={stars <= displayedGrade}>
+            <Star size={22} className="admin-content__rating-star" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      {displayedGrade > 0 && (
+        <b className="admin-content__star-score" aria-hidden="true">{displayedGrade}<small>/5</small></b>
+      )}
     </div>
   );
 }
 
 function DeleteModal({ name, onConfirm, onCancel, lang, busy = false }: { name: string; onConfirm: () => void; onCancel: () => void; lang: Lang; busy?: boolean }) {
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: 'rgba(80,40,120,0.5)', backdropFilter: 'blur(8px)' }}>
-      <motion.div initial={{ scale: 0.85, y: 30 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.85 }}
-        className="glass rounded-3xl p-8 max-w-sm w-full shadow-2xl text-center">
-        <div className="text-5xl mb-4">🗑️</div>
-        <h3 className="font-display font-black text-2xl text-purple-700 mb-2">{t(lang,'admin_delete_title')}</h3>
-        <p className="font-body text-purple-500 text-sm mb-6">
+    <ConfirmActionModal
+      title={t(lang, 'admin_delete_title')}
+      message={<>
           {t(lang,'admin_delete_confirm')} <span className="font-700 text-purple-700">{name}</span> {t(lang,'admin_delete_warning')}
-        </p>
-        <div className="flex gap-3 justify-center">
-          <button onClick={onCancel} disabled={busy} className="btn-outline px-6 py-3 font-display font-bold text-sm disabled:opacity-60">{t(lang,'admin_cancel')}</button>
-          <button onClick={onConfirm} disabled={busy} className="px-6 py-3 bg-gradient-to-r from-red-400 to-pink-500 text-white font-display font-bold text-sm rounded-full hover:scale-105 transition-transform shadow-lg disabled:opacity-60 disabled:hover:scale-100">
-            {busy ? '...' : t(lang,'admin_do_delete')}
-          </button>
-        </div>
-      </motion.div>
-    </motion.div>
+      </>}
+      confirmLabel={t(lang, 'admin_do_delete')}
+      cancelLabel={t(lang, 'admin_cancel')}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      busy={busy}
+    />
   );
 }
 
-// ---- Student Profile Modal ----
-function StudentProfileModal({ user, users, lang, onClose, onCredentialsSaved, onOpenAnalytics }: {
-  user: User; users: User[]; lang: Lang; onClose: () => void; onCredentialsSaved: (msg: string) => void; onOpenAnalytics: () => void;
+function FileBtn({ id, accept, label, onFile, disabled }: {
+  id: string;
+  accept?: string;
+  label: string;
+  onFile: (file: File) => void;
+  disabled?: boolean;
 }) {
-  const [, force] = useState(0);
-  const [tab, setTab] = useState<'profile' | 'dict'>('profile');
-  const [starBalance, setStarBalance] = useState(0);
-  const [bonusInput, setBonusInput] = useState('');
-  const [bonusBusy, setBonusBusy] = useState(false);
-  const [bonusMsg, setBonusMsg] = useState('');
-  useEffect(() => {
-    Promise.all([loadStudentContent(user.id), loadStudentSchedule(user.id)]).then(() => force(n => n + 1));
-    loadStarProfile(user.id).then(p => setStarBalance(p.starBalance));
-  }, [user.id]);
-
-  const handleGiftStars = async () => {
-    const amount = parseInt(bonusInput, 10);
-    if (!amount || amount <= 0) return;
-    setBonusBusy(true);
-    try {
-      const p = await loadStarProfile(user.id);
-      await giftStars(user.id, amount, p.starBalance, p.totalEarned, p.pendingCelebration);
-      setStarBalance(p.starBalance + amount);
-      setBonusInput('');
-      setBonusMsg(t(lang, 'admin_bonus_done'));
-      setTimeout(() => setBonusMsg(''), 3000);
-    } finally { setBonusBusy(false); }
-  };
-  const content = ensureStudentContent(user.id);
-  const schedule = getStudentSchedule(user.id);
-  const { avg, count } = getStudentRating(user.id);
-  const lessons = content.filter(i => i.type === 'lesson');
-  const homework = content.filter(i => i.type === 'homework');
-  const practice = content.filter(i => i.type === 'practice');
-  const grammar = content.filter(i => i.type === 'grammar');
-  const listening = content.filter(i => i.type === 'listening');
-  const unlockedCount = content.filter(i => i.unlocked).length;
-  const gradedItems = content.filter(h => isGradedContentType(h.type) && h.starRating && h.starRating > 0);
-
-  const typeColor: Record<string, string> = {
-    lesson: 'bg-pink-100 text-pink-600', homework: 'bg-purple-100 text-purple-600',
-    practice: 'bg-blue-100 text-blue-600', grammar: 'bg-yellow-100 text-yellow-600', listening: 'bg-green-100 text-green-600',
-    checkpoint: 'bg-orange-100 text-orange-600',
-  };
-  const typeEmoji: Record<string, string> = { lesson: '📚', homework: '✏️', practice: '🎮', grammar: '📝', listening: '🎧', checkpoint: '🏁' };
-
-  const labels = {
-    ru: { content: 'Контент', rating: 'Оценка', graded: 'Оценено', schedule: 'Расписание',
-          basedOn: 'на основе', grades: 'оценок', lessons: '📚 Уроки', homework: '✏️ Домашние задания',
-          practice: '🎮 Практика', grammar: '📝 Грамматика', listening: '🎧 Аудирование',
-          scheduleTitle: '📅 Расписание', openDash: '📊 Аналитика ученика',
-          editCreds: '🔑 Изменить логин / пароль', emailLabel: 'Email (логин)', passLabel: 'Новый пароль',
-          confirmLabel: 'Подтвердить пароль', saveBtn: 'Сохранить', cancelBtn: 'Отмена',
-          passHint: 'Оставьте пустым, если не меняете пароль', active: '🟢 Активен', pending: '🟡 Ожидает',
-          showPass: 'Показать', hidePass: 'Скрыть', due: 'До:' },
-    en: { content: 'Content', rating: 'Rating', graded: 'Graded', schedule: 'Schedule',
-          basedOn: 'based on', grades: 'grades', lessons: '📚 Lessons', homework: '✏️ Homework',
-          practice: '🎮 Practice', grammar: '📝 Grammar', listening: '🎧 Listening',
-          scheduleTitle: '📅 Schedule', openDash: '📊 Student Analytics',
-          editCreds: '🔑 Change login / password', emailLabel: 'Email (login)', passLabel: 'New password',
-          confirmLabel: 'Confirm password', saveBtn: 'Save', cancelBtn: 'Cancel',
-          passHint: 'Leave empty to keep current password', active: '🟢 Active', pending: '🟡 Pending',
-          showPass: 'Show', hidePass: 'Hide', due: 'Due:' },
-    ua: { content: 'Контент', rating: 'Оцінка', graded: 'Оцінено', schedule: 'Розклад',
-          basedOn: 'на основі', grades: 'оцінок', lessons: '📚 Уроки', homework: '✏️ Домашні завдання',
-          practice: '🎮 Практика', grammar: '📝 Граматика', listening: '🎧 Аудіювання',
-          scheduleTitle: '📅 Розклад', openDash: '📊 Аналітика учня',
-          editCreds: '🔑 Змінити логін / пароль', emailLabel: 'Email (логін)', passLabel: 'Новий пароль',
-          confirmLabel: 'Підтвердити пароль', saveBtn: 'Зберегти', cancelBtn: 'Скасувати',
-          passHint: 'Залиште порожнім, якщо не змінюєте пароль', active: '🟢 Активний', pending: '🟡 Очікує',
-          showPass: 'Показати', hidePass: 'Сховати', due: 'До:' },
-  };
-  const lbl = labels[lang] || labels.ru;
-
-  return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: 'rgba(60,20,100,0.6)', backdropFilter: 'blur(12px)' }}
-      onClick={onClose}>
-      <motion.div initial={{ scale: 0.88, y: 40 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.88, y: 40 }}
-        className="glass rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl"
-        onClick={e => e.stopPropagation()}>
-
-        {/* Header */}
-        <div className="sticky top-0 glass rounded-t-3xl px-6 pt-6 pb-4 border-b border-purple-100 z-10">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <UserAvatar user={user} size="lg" />
-              <div>
-                <h2 className="font-display font-black text-2xl text-purple-700">{user.name}</h2>
-                <p className="font-body text-sm text-purple-400">{user.email}</p>
-                <div className="flex items-center gap-2 mt-1">
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-body font-600 ${user.hasAccess ? 'bg-green-100 text-green-600' : 'bg-yellow-100 text-yellow-600'}`}>
-                    {user.hasAccess ? lbl.active : lbl.pending}
-                  </span>
-                  {avg > 0 && (
-                    <div className="flex gap-0.5 items-center">
-                      {[1,2,3,4,5].map(s => <span key={s} className={`text-sm ${s <= Math.round(avg) ? 'text-yellow-400' : 'text-gray-200'}`}>★</span>)}
-                      <span className="font-body text-xs text-purple-400 ml-1">{avg}/5</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-            <button onClick={onClose} className="text-purple-400 hover:text-pink-500 text-3xl leading-none">×</button>
-          </div>
-        </div>
-
-        <div className="p-6 space-y-5">
-          {/* Tabs: Profile / Dictionary */}
-          <div className="flex gap-2">
-            {([
-              ['profile', lang === 'en' ? '👤 Profile' : lang === 'ua' ? '👤 Профіль' : '👤 Профиль'],
-              ['dict', t(lang, 'dict_tab')],
-            ] as const).map(([id, label]) => (
-              <button key={id} onClick={() => setTab(id)}
-                className={`px-4 py-2 rounded-2xl font-body font-700 text-sm transition-all ${
-                  tab === id ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow-lg' : 'bg-white/60 text-purple-600 hover:bg-pink-50'
-                }`}>{label}</button>
-            ))}
-          </div>
-
-          {tab === 'dict' ? (
-            <AdminDictionary userId={user.id} users={users} lang={lang} />
-          ) : (<>
-
-          {/* Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { label: lbl.content, value: `${unlockedCount}/${content.length}`, emoji: '📂', color: 'from-pink-100 to-rose-100', border: 'border-pink-200' },
-              { label: lbl.rating, value: avg > 0 ? `${avg}★` : '—', emoji: '⭐', color: 'from-yellow-100 to-amber-100', border: 'border-yellow-200' },
-              { label: lbl.graded, value: `${gradedItems.length}/${content.filter(i => isGradedContentType(i.type)).length}`, emoji: '✏️', color: 'from-purple-100 to-violet-100', border: 'border-purple-200' },
-              { label: lbl.schedule, value: `${schedule.length}`, emoji: '📅', color: 'from-blue-100 to-cyan-100', border: 'border-blue-200' },
-            ].map(s => (
-              <div key={s.label} className={`bg-gradient-to-br ${s.color} border ${s.border} rounded-2xl p-3 text-center`}>
-                <div className="text-2xl mb-1">{s.emoji}</div>
-                <div className="font-display font-black text-xl text-purple-700">{s.value}</div>
-                <div className="font-body text-xs text-purple-500 mt-0.5">{s.label}</div>
-              </div>
-            ))}
-          </div>
-
-          {/* Rating */}
-          {avg > 0 && (
-            <div className="bg-gradient-to-r from-yellow-50 to-amber-50 rounded-2xl p-4 border border-yellow-100 flex items-center gap-4">
-              <div className="flex gap-0.5">
-                {[1,2,3,4,5].map(s => <span key={s} className={`text-3xl ${s <= Math.round(avg) ? 'text-yellow-400' : 'text-gray-200'}`}>★</span>)}
-              </div>
-              <div>
-                <div className="font-display font-black text-2xl text-purple-700">{avg} / 5</div>
-                <div className="font-body text-xs text-purple-400">{lbl.basedOn} {count} {lbl.grades}</div>
-              </div>
-            </div>
-          )}
-
-          {/* ---- ACCESS STATUS ---- */}
-          <div className="bg-gradient-to-br from-purple-50 to-pink-50 rounded-2xl border border-purple-100 p-5 flex items-center justify-between gap-4">
-            <div>
-              <div className="font-display font-bold text-purple-700 flex items-center gap-2">
-                {user.hasAccess ? '🟢' : '🟡'} {lang === 'en' ? 'Access' : lang === 'ua' ? 'Доступ' : 'Доступ'}
-              </div>
-              <p className="font-body text-xs text-purple-400 mt-0.5">
-                {lang === 'en' ? 'Read-only status. Stripe and audited manual overrides control access.' :
-                 lang === 'ua' ? 'Статус тільки для читання. Доступ керується Stripe або аудитованим ручним доступом.' :
-                 'Статус только для чтения. Доступом управляет Stripe или ручной доступ с аудитом.'}
-              </p>
-            </div>
-            <span className={`rounded-2xl border px-3 py-2 font-body text-xs font-800 ${user.hasAccess ? 'border-green-200 bg-green-50 text-green-700' : 'border-yellow-200 bg-yellow-50 text-yellow-700'}`}>
-              {user.hasAccess ? lbl.active : lbl.pending}
-            </span>
-          </div>
-
-          {/* ---- GIFT BONUS STARS ---- */}
-          <div className="bg-gradient-to-br from-yellow-50 to-amber-50 rounded-2xl border border-yellow-200 p-5">
-            <div className="flex items-center justify-between gap-3 mb-3">
-              <div>
-                <div className="font-display font-bold text-purple-700 flex items-center gap-2">
-                  {t(lang, 'admin_bonus_stars')}
-                </div>
-                <p className="font-body text-xs text-purple-400 mt-0.5">⭐ {starBalance} {t(lang, 'shop_stars')}</p>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <input type="number" min={1} max={500} value={bonusInput} onChange={e => setBonusInput(e.target.value)}
-                placeholder={t(lang, 'admin_bonus_amount')}
-                className="input-magic flex-1" />
-              <button onClick={handleGiftStars} disabled={bonusBusy || !bonusInput}
-                className="btn-magic px-5 py-3 text-white font-display font-bold text-sm whitespace-nowrap disabled:opacity-50">
-                {t(lang, 'admin_bonus_grant')}
-              </button>
-            </div>
-            {bonusMsg && <p className="font-body text-xs text-green-600 mt-2 font-700">{bonusMsg}</p>}
-          </div>
-
-          {/* Content by type */}
-          {[
-            { items: lessons, label: lbl.lessons },
-            { items: homework, label: lbl.homework },
-            { items: practice, label: lbl.practice },
-            { items: grammar, label: lbl.grammar },
-            { items: listening, label: lbl.listening },
-          ].filter(g => g.items.length > 0).map(group => (
-            <div key={group.label}>
-              <h4 className="font-display font-bold text-purple-700 mb-2">{group.label}</h4>
-              <div className="space-y-2">
-                {group.items.map(item => (
-                  <div key={item.id} className="flex items-center gap-3 p-3 bg-white/70 rounded-2xl border border-purple-50">
-                    <span className="text-xl">{item.emoji}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="font-body font-600 text-purple-700 text-sm truncate">{item.title}</div>
-                      {item.dueDate && <div className="font-body text-xs text-purple-400">{lbl.due} {new Date(item.dueDate).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ua' ? 'uk-UA' : 'ru-RU', { day: 'numeric', month: 'long' })}</div>}
-                      {item.scheduledDate && <div className="font-body text-xs text-blue-400">🗓 {item.scheduledDate} {item.scheduledTime}</div>}
-                      {item.starRating && item.starRating > 0 && (
-                        <div className="flex gap-0.5 mt-0.5">
-                          {[1,2,3,4,5].map(s => <span key={s} className={`text-xs ${s <= item.starRating! ? 'text-yellow-400' : 'text-gray-200'}`}>★</span>)}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-body font-600 ${typeColor[item.type]}`}>{typeEmoji[item.type]}</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-body font-600 ${item.unlocked ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400'}`}>
-                        {item.unlocked ? '🔓' : '🔒'}
-                      </span>
-                      {item.fileName && <span className="text-xs text-purple-400">📎</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-
-          {/* Schedule — show only upcoming lessons in the profile card */}
-          {(() => {
-            const upcoming = schedule.filter(isActiveScheduleSlot).sort((a, b) => scheduleSlotTimeValue(a) - scheduleSlotTimeValue(b));
-            if (upcoming.length === 0) return null;
-            return (
-              <div>
-                <h4 className="font-display font-bold text-purple-700 mb-2">{lbl.scheduleTitle}</h4>
-                <div className="space-y-2">
-                  {upcoming.map(slot => (
-                    <div key={slot.id} className="flex items-center gap-3 p-3 bg-white/70 rounded-2xl border border-blue-100">
-                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-pink-400 to-purple-400 flex flex-col items-center justify-center text-white font-display font-black flex-shrink-0">
-                        <span style={{ fontSize: 9 }}>{slot.day.slice(0,3)}</span>
-                        <span className="text-sm">{slot.time.split(':')[0]}</span>
-                      </div>
-                      <div>
-                        <div className="font-body font-600 text-purple-700 text-sm">{slot.topic}</div>
-                        <div className="font-body text-xs text-purple-400">{slot.day} · {slot.time}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Analytics CTA */}
-          <button
-            onClick={onOpenAnalytics}
-            className="btn-magic w-full px-6 py-4 text-white font-display font-bold flex items-center justify-center gap-2">
-            <span className="text-xl">📊</span>
-            <span>{lbl.openDash}</span>
-          </button>
-          </>)}
-
-        </div>
-      </motion.div>
-    </motion.div>
-
-  );
-}
-
-function FileBtn({ id, accept, label, onFile }: { id: string; accept?: string; label: string; onFile: (d: string, n: string) => void }) {
+  const fileInput = useRef<HTMLInputElement>(null);
   return (
     <div>
-      <input type="file" id={id} accept={accept || 'image/*,application/pdf,.doc,.docx,.ppt,.pptx,audio/*'}
-        className="hidden"
-        onChange={async e => {
-          const f = e.target.files?.[0]; if (!f) return;
-          const d = await fileToDataUrl(f); onFile(d, f.name);
-          (e.target as HTMLInputElement).value = '';
+      <input ref={fileInput} type="file" id={id} accept={accept || 'image/*,application/pdf,.doc,.docx,.ppt,.pptx,audio/*'}
+        className="hidden" aria-label={label} disabled={disabled}
+        onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) onFile(file);
         }} />
-      <label htmlFor={id} className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-pink-100 to-purple-100 border border-pink-200 rounded-2xl cursor-pointer hover:from-pink-200 hover:to-purple-200 transition-all font-body font-600 text-purple-700 text-sm">
-        📎 {label}
-      </label>
+      <button type="button" onClick={() => fileInput.current?.click()} disabled={disabled} className="admin-content__button">
+        <Paperclip size={15} aria-hidden="true" /> {label}
+      </button>
     </div>
   );
 }
@@ -434,11 +184,11 @@ const teacherFlowText = {
   ru: {
     teacher: 'Учитель', group: 'Группа', student: 'Ученик', date: 'Дата', time: 'Время', duration: 'Длительность', format: 'Формат', topic: 'Тема', status: 'Статус',
     unit: 'Unit', lesson: 'Lesson', blocks: 'Блоки урока', materials: 'Материалы', allLessons: 'Общее расписание', editLesson: 'Редактировать урок',
-    scheduleTitle: 'Назначить урок учителю', scheduleHint: 'Урок появится в Teacher Panel только у выбранного учителя.', saveLesson: 'Сохранить урок', savedLesson: 'Урок назначен учителю',
+    scheduleTitle: 'Назначить урок', scheduleHint: 'Урок появится в расписании выбранного учителя.', saveLesson: 'Сохранить урок', savedLesson: 'Урок назначен учителю',
     studentsCenter: 'Центр учеников', studentsCenterHint: 'Быстрый доступ ко всей информации об ученике школы.', allStudents: 'Все ученики', search: 'Поиск ученика', openAnalytics: 'Открыть аналитику',
     basic: 'Основная информация', learning: 'Обучение', calendar: 'Расписание', tariff: 'Тариф', noData: 'Не указано', attendance: 'Посещаемость',
     completedLessons: 'Пройденные уроки', plannedLessons: 'Запланированные уроки', homeworkRating: 'Средняя оценка ДЗ', lessonRating: 'Средняя оценка уроков',
-    reports: 'Заметки и результаты', notes: 'Заметки Visible to Admin', results: 'Результаты уроков', markRead: 'Отметить прочитанной', read: 'Прочитано', empty: 'Данных пока нет',
+    empty: 'Данных пока нет',
     online: 'Онлайн', offline: 'Офлайн', minutes: 'мин', selectTeacher: 'Выберите учителя', selectTarget: 'Выберите группу или ученика',
     noGroups: 'У учителя пока нет групп. Создайте группу во вкладке Учителя.', noStudents: 'У учителя пока нет индивидуальных учеников.', noWorkbooks: 'Воркбуки пока не созданы.', noUnits: 'В этом воркбуке пока нет Unit.', noLessons: 'В этом Unit пока нет Lesson.',
     deleteLesson: 'Удалить урок', deleteConfirm: 'Удалить выбранный урок?',
@@ -446,11 +196,11 @@ const teacherFlowText = {
   ua: {
     teacher: 'Учитель', group: 'Група', student: 'Учень', date: 'Дата', time: 'Час', duration: 'Тривалість', format: 'Формат', topic: 'Тема', status: 'Статус',
     unit: 'Unit', lesson: 'Lesson', blocks: 'Блоки уроку', materials: 'Матеріали', allLessons: 'Загальний розклад', editLesson: 'Редагувати урок',
-    scheduleTitle: 'Призначити урок учителю', scheduleHint: 'Урок зʼявиться в Teacher Panel тільки у вибраного вчителя.', saveLesson: 'Зберегти урок', savedLesson: 'Урок призначено учителю',
+    scheduleTitle: 'Призначити урок', scheduleHint: 'Урок зʼявиться в розкладі вибраного вчителя.', saveLesson: 'Зберегти урок', savedLesson: 'Урок призначено учителю',
     studentsCenter: 'Центр учнів', studentsCenterHint: 'Швидкий доступ до всієї інформації про учня школи.', allStudents: 'Усі учні', search: 'Пошук учня', openAnalytics: 'Відкрити аналітику',
     basic: 'Основна інформація', learning: 'Навчання', calendar: 'Розклад', tariff: 'Тариф', noData: 'Не вказано', attendance: 'Відвідуваність',
     completedLessons: 'Пройдені уроки', plannedLessons: 'Заплановані уроки', homeworkRating: 'Середня оцінка ДЗ', lessonRating: 'Середня оцінка уроків',
-    reports: 'Нотатки й результати', notes: 'Нотатки Visible to Admin', results: 'Результати уроків', markRead: 'Позначити прочитаною', read: 'Прочитано', empty: 'Даних поки немає',
+    empty: 'Даних поки немає',
     online: 'Онлайн', offline: 'Офлайн', minutes: 'хв', selectTeacher: 'Оберіть учителя', selectTarget: 'Оберіть групу або учня',
     noGroups: 'В учителя поки немає груп. Створіть групу у вкладці Учителі.', noStudents: 'В учителя поки немає індивідуальних учнів.', noWorkbooks: 'Воркбуки поки не створені.', noUnits: 'У цьому воркбуку поки немає Unit.', noLessons: 'У цьому Unit поки немає Lesson.',
     deleteLesson: 'Видалити урок', deleteConfirm: 'Видалити вибраний урок?',
@@ -458,11 +208,11 @@ const teacherFlowText = {
   en: {
     teacher: 'Teacher', group: 'Group', student: 'Student', date: 'Date', time: 'Time', duration: 'Duration', format: 'Format', topic: 'Topic', status: 'Status',
     unit: 'Unit', lesson: 'Lesson', blocks: 'Lesson blocks', materials: 'Materials', allLessons: 'Global schedule', editLesson: 'Edit lesson',
-    scheduleTitle: 'Assign Teacher Lesson', scheduleHint: 'The lesson appears only in the selected teacher panel.', saveLesson: 'Save lesson', savedLesson: 'Lesson assigned to teacher',
+    scheduleTitle: 'Assign lesson', scheduleHint: 'The lesson will appear in the selected teacher’s schedule.', saveLesson: 'Save lesson', savedLesson: 'Lesson assigned to teacher',
     studentsCenter: 'Student Center', studentsCenterHint: 'Fast access to all school student information.', allStudents: 'All students', search: 'Student search', openAnalytics: 'Open analytics',
     basic: 'Basic info', learning: 'Learning', calendar: 'Schedule', tariff: 'Plan', noData: 'Not specified', attendance: 'Attendance',
     completedLessons: 'Completed lessons', plannedLessons: 'Planned lessons', homeworkRating: 'Avg homework rating', lessonRating: 'Avg lesson rating',
-    reports: 'Notes and Results', notes: 'Visible to Admin notes', results: 'Lesson results', markRead: 'Mark read', read: 'Read', empty: 'No data yet',
+    empty: 'No data yet',
     online: 'Online', offline: 'Offline', minutes: 'min', selectTeacher: 'Choose teacher', selectTarget: 'Choose group or student',
     noGroups: 'This teacher has no groups yet. Create a group in Teachers.', noStudents: 'This teacher has no individual students yet.', noWorkbooks: 'No workbooks yet.', noUnits: 'No Units in this workbook yet.', noLessons: 'No Lessons in this Unit yet.',
     deleteLesson: 'Delete lesson', deleteConfirm: 'Delete the selected lesson?',
@@ -476,25 +226,21 @@ function teacherName(teacher?: TeacherDirectoryItem | null) {
 function isoDay(date: string) {
   if (!date) return 'Monday';
   const index = new Date(`${date}T00:00:00`).getDay();
-  return DAYS_EN[index === 0 ? 6 : index - 1];
+  return weekdays[index === 0 ? 6 : index - 1];
 }
 
 function SelectEmpty({ text }: { text: string }) {
-  return <div className="px-3 py-2 font-body text-sm text-purple-300">{text}</div>;
+  return <div className="px-3 py-2 font-body text-sm text-purple-400">{text}</div>;
 }
 
-function findStudentGroup(groups: StudentGroup[], studentId: string) {
-  return groups.find(group => group.studentIds.includes(studentId)) || null;
-}
-
-const lessonBlockOptions: Array<{ kind: LessonBlockKind; label: string; lessonType: string; emoji: string }> = [
-  { kind: 'theory', label: 'Theory', lessonType: 'theory', emoji: '📘' },
-  { kind: 'class_task', label: 'Lesson Tasks', lessonType: 'class_task', emoji: '🧩' },
-  { kind: 'homework', label: 'Homework', lessonType: 'homework', emoji: '📚' },
-  { kind: 'practice', label: 'Practice', lessonType: 'practice', emoji: '🎯' },
-  { kind: 'grammar', label: 'Grammar', lessonType: 'grammar', emoji: '📝' },
-  { kind: 'listening', label: 'Listening', lessonType: 'listening', emoji: '🎧' },
-  { kind: 'checkpoint', label: 'Unit Checkpoint', lessonType: 'checkpoint', emoji: '🏁' },
+const lessonBlockOptions: Array<{ kind: LessonBlockKind; label: string; lessonType: string }> = [
+  { kind: 'theory', label: 'Theory', lessonType: 'theory' },
+  { kind: 'class_task', label: 'Lesson Tasks', lessonType: 'class_task' },
+  { kind: 'homework', label: 'Homework', lessonType: 'homework' },
+  { kind: 'practice', label: 'Practice', lessonType: 'practice' },
+  { kind: 'grammar', label: 'Grammar', lessonType: 'grammar' },
+  { kind: 'listening', label: 'Listening', lessonType: 'listening' },
+  { kind: 'checkpoint', label: 'Unit Checkpoint', lessonType: 'checkpoint' },
 ];
 
 type BlockDraft = Record<LessonBlockKind, { enabled: boolean; sourceLessonId: string; materialTitle: string; materialUrl: string; adminNote: string; materialMode: 'file_link' | 'interactive' }>;
@@ -506,15 +252,46 @@ function emptyBlockDraft(): BlockDraft {
   }), {} as BlockDraft);
 }
 
-function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: User[]; onToast: (msg: string, type?: 'success' | 'error') => void }) {
+type AdminLessonRow = {
+  id: string; user_id: string; group_id: string | null; teacher_id: string | null;
+  source_lesson_id: string | null; day: string; scheduled_date: string | null; time: string; topic: string;
+  lesson_type: string; lesson_status: string; duration_minutes: number | null;
+  room: string | null; online_url: string | null; is_conducted: boolean;
+  started_at: string | null; completed_at: string | null;
+  lesson_plan_blocks: Array<{
+    block_kind: string; source_lesson_id: string | null; material_title: string | null;
+    material_url: string | null; admin_note: string | null; material_mode: string | null;
+  }> | null;
+};
+
+function AdminSchedule({ lang, users, onToast, revision, onChange }: {
+  lang: Lang; users: User[]; onToast: (msg: string, type?: 'success' | 'error') => void;
+  revision: number; onChange: () => void;
+}) {
   const labels = teacherFlowText[lang] || teacherFlowText.ru;
-  const formRef = useRef<HTMLDivElement | null>(null);
+  const copy = adminScheduleCopy[lang];
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [view, setView] = useState('lessons');
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [teacherFilter, setTeacherFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [formError, setFormError] = useState('');
+  const [fallbackDay, setFallbackDay] = useState('Monday');
+  const [linkedLessonId, setLinkedLessonId] = useState('');
+  const [editingType, setEditingType] = useState<LessonType>('individual');
   const [teachers, setTeachers] = useState<TeacherDirectoryItem[]>([]);
   const [groups, setGroups] = useState<StudentGroup[]>([]);
   const [workbooks, setWorkbooks] = useState<Workbook[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [scheduleRows, setScheduleRows] = useState<any[]>([]);
+  const [scheduleRows, setScheduleRows] = useState<AdminLessonRow[]>([]);
   const [editingLessonId, setEditingLessonId] = useState<string | null>(null);
   const [teacherId, setTeacherId] = useState('');
   const [targetMode, setTargetMode] = useState<'group' | 'student'>('group');
@@ -524,63 +301,87 @@ function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: Use
   const [unitId, setUnitId] = useState('');
   const [sourceLessonId, setSourceLessonId] = useState('');
   const [blocks, setBlocks] = useState<BlockDraft>(() => emptyBlockDraft());
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [date, setDate] = useState(localScheduleDate);
   const [time, setTime] = useState('15:00');
-  const [duration, setDuration] = useState(50);
+  const [duration, setDuration] = useState('50');
   const [format, setFormat] = useState<'online' | 'offline'>('online');
   const [topic, setTopic] = useState('');
   const [status, setStatus] = useState<LessonStatus>('scheduled');
   const [saving, setSaving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminLessonRow | null>(null);
   const [deleteSaving, setDeleteSaving] = useState(false);
 
-  const refreshSchedule = async () => {
-    const { data, error } = await (supabase as any)
-      .from('schedules')
-      .select('id,user_id,group_id,teacher_id,source_lesson_id,day,scheduled_date,time,topic,lesson_type,lesson_status,duration_minutes,room,online_url,comment,is_conducted,lesson_plan_blocks(id,schedule_id,block_kind,source_lesson_id,material_title,material_url,admin_note,material_mode,position)')
-      .order('scheduled_date', { ascending: false })
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+    const request = supabase.from('schedules')
+      .select('id,user_id,group_id,teacher_id,source_lesson_id,day,scheduled_date,time,topic,lesson_type,lesson_status,duration_minutes,room,online_url,is_conducted,started_at,completed_at,lesson_plan_blocks(block_kind,source_lesson_id,material_title,material_url,admin_note,material_mode)')
+      .order('scheduled_date', { ascending: false, nullsFirst: false })
       .order('time', { ascending: true })
       .limit(QUERY_LIMITS.adminList);
-    if (error) throw error;
-    setScheduleRows(data || []);
-  };
-
-  useEffect(() => {
-    Promise.all([listTeacherDirectory(users), listWorkbooks(), refreshSchedule()]).then(([directory, workbookRows]) => {
+    Promise.all([request, listTeacherDirectory(users)]).then(([result, directory]) => {
+      if (!active) return;
+      if (result.error) throw result.error;
+      setScheduleRows(result.data || []);
       setTeachers(directory.teachers);
       setGroups(directory.groups);
-      setWorkbooks(workbookRows);
-    }).catch(error => onToast(friendlyActionError(error), 'error'));
-  }, [onToast, users]);
+    }).catch(error => { if (active) setLoadError(friendlyActionError(error)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [revision, reload, users]);
 
   useEffect(() => {
-    if (!workbookId) {
-      setUnits([]);
-      setUnitId('');
-      return;
-    }
-    listUnits(workbookId).then(setUnits).catch(error => onToast(friendlyActionError(error), 'error'));
-  }, [onToast, workbookId]);
+    if (!open) return;
+    let active = true;
+    listWorkbooks().then(rows => { if (active) setWorkbooks(rows); })
+      .catch(error => { if (active) setFormError(friendlyActionError(error)); });
+    return () => { active = false; };
+  }, [open]);
 
   useEffect(() => {
-    if (!unitId) {
-      setLessons([]);
-      setSourceLessonId('');
-      return;
-    }
-    listLessons(unitId).then(setLessons).catch(error => onToast(friendlyActionError(error), 'error'));
-  }, [onToast, unitId]);
+    if (!workbookId) return;
+    let active = true;
+    listUnits(workbookId).then(rows => { if (active) setUnits(rows); })
+      .catch(error => { if (active) setFormError(friendlyActionError(error)); });
+    return () => { active = false; };
+  }, [workbookId]);
+
+  useEffect(() => {
+    if (!unitId) return;
+    let active = true;
+    listLessons(unitId).then(rows => { if (active) setLessons(rows); })
+      .catch(error => { if (active) setFormError(friendlyActionError(error)); });
+    return () => { active = false; };
+  }, [unitId]);
+
+  useEffect(() => {
+    if (!open || !linkedLessonId || !workbooks.length) return;
+    let active = true;
+    Promise.all([getLessonById(linkedLessonId), listUnitsForWorkbooks(workbooks.map(workbook => workbook.id))]).then(([lesson, units]) => {
+      if (!active || !lesson) return;
+      const unit = units.find(item => item.id === lesson.unit_id);
+      if (unit) {
+        setWorkbookId(current => current || unit.workbook_id);
+        setUnitId(current => current || unit.id);
+      }
+    }).catch(error => { if (active) setFormError(friendlyActionError(error)); });
+    return () => { active = false; };
+  }, [open, linkedLessonId, workbooks]);
 
   const selectedTeacher = teachers.find(teacher => teacher.id === teacherId) || null;
-  const assignedGroups = selectedTeacher ? groups.filter(group => selectedTeacher.assignedGroupIds.includes(group.id) || group.teacherId === selectedTeacher.id) : [];
-  const assignedStudents = users.filter(user => selectedTeacher?.assignedStudentIds.includes(user.id));
+  const assignedGroups = selectedTeacher ? groups.filter(group => selectedTeacher.assignedGroupIds.includes(group.id) || group.teacherId === selectedTeacher.id || group.id === groupId) : [];
+  const assignedStudents = users.filter(user => selectedTeacher && (selectedTeacher.assignedStudentIds.includes(user.id) || user.id === studentId));
   const selectedLesson = lessons.find(lesson => lesson.id === sourceLessonId) || null;
 
-  const handleSave = async () => {
-    if (!selectedTeacher) return onToast(labels.selectTeacher, 'error');
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    if (!selectedTeacher) return setFormError(labels.selectTeacher);
     const group = groups.find(item => item.id === groupId) || null;
     const targetStudentId = targetMode === 'group' ? group?.studentIds[0] : studentId;
-    if (!targetStudentId) return onToast(labels.selectTarget, 'error');
+    if (!targetStudentId) return setFormError(labels.selectTarget);
     const assignedBlocks: TeacherLessonPlanBlockInput[] = lessonBlockOptions
       .filter(option => blocks[option.kind]?.enabled)
       .map((option, index) => {
@@ -598,6 +399,8 @@ function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: Use
           position: index,
         };
       });
+    const previousLesson = scheduleRows.find(row => row.id === editingLessonId);
+    setFormError('');
     setSaving(true);
     try {
       const savedLesson = await saveTeacherLesson({
@@ -607,17 +410,18 @@ function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: Use
         groupId: targetMode === 'group' ? groupId : null,
         sourceLessonId: sourceLessonId || assignedBlocks[0]?.sourceLessonId || null,
         date,
-        day: isoDay(date),
+        day: date ? isoDay(date) : fallbackDay,
         time,
         title: topic || selectedLesson?.title || group?.name || users.find(user => user.id === targetStudentId)?.name || 'Lesson',
-        type: (targetMode === 'group' ? 'group' : 'individual') as LessonType,
+        type: targetMode === 'group' ? 'group' : editingType === 'trial' ? 'trial' : 'individual',
         status,
-        durationMinutes: duration,
-        room: format === 'offline' ? 'Offline' : null,
-        onlineUrl: format === 'online' ? 'online' : null,
+        durationMinutes: Number(duration),
+        room: format === 'offline' ? previousLesson?.room || 'Offline' : null,
+        onlineUrl: format === 'online' ? previousLesson?.online_url || 'online' : null,
         comment: `${format === 'online' ? labels.online : labels.offline} · ${duration} ${labels.minutes}`,
         assignedBlocks,
       });
+      setEditingLessonId(savedLesson.id);
       await syncLessonBlockContentForStudents({
         lessonId: savedLesson.id,
         teacherId: selectedTeacher.id,
@@ -626,33 +430,68 @@ function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: Use
         time,
         blocks: assignedBlocks,
       });
-      await refreshSchedule();
-      setEditingLessonId(null);
-      setTopic('');
-      setBlocks(emptyBlockDraft());
-      onToast(`✅ ${labels.savedLesson}`);
+      setOpen(false);
+      onChange();
+      onToast(copy.saved);
     } catch (error) {
-      onToast(friendlyActionError(error), 'error');
+      setFormError(friendlyActionError(error));
     } finally {
       setSaving(false);
     }
   };
 
-  const editLesson = async (row: any) => {
+  const resetMaterials = () => {
+    setWorkbookId('');
+    setUnitId('');
+    setUnits([]);
+    setLessons([]);
+    setSourceLessonId('');
+    setLinkedLessonId('');
+  };
+
+  const openCreate = (event: React.MouseEvent<HTMLButtonElement>) => {
+    returnFocus.current = event.currentTarget;
+    setEditingLessonId(null);
+    setEditingType('individual');
+    setTeacherId('');
+    setTargetMode('student');
+    setGroupId('');
+    setStudentId('');
+    setDate(localScheduleDate());
+    setFallbackDay('Monday');
+    setTime('15:00');
+    setDuration('50');
+    setFormat('online');
+    setTopic('');
+    setStatus('scheduled');
+    setBlocks(emptyBlockDraft());
+    setMaterialsOpen(false);
+    resetMaterials();
+    setFormError('');
+    setOpen(true);
+  };
+
+  const editLesson = (row: AdminLessonRow, trigger: HTMLButtonElement) => {
+    returnFocus.current = trigger;
+    resetMaterials();
+    setFormError('');
+    setEditingType(row.lesson_type === 'trial' ? 'trial' : 'individual');
     setEditingLessonId(row.id);
     setTeacherId(row.teacher_id || '');
     setTargetMode(row.group_id ? 'group' : 'student');
     setGroupId(row.group_id || '');
     setStudentId(row.user_id || '');
-    setDate(row.scheduled_date || new Date().toISOString().slice(0, 10));
-    setTime(row.time || '15:00');
-    setDuration(row.duration_minutes || 50);
-    setStatus((row.lesson_status || 'scheduled') as LessonStatus);
+    setDate(row.scheduled_date || '');
+    setFallbackDay(row.day);
+    setTime(row.time.slice(0, 5) || '15:00');
+    setDuration(String(row.duration_minutes || 50));
+    setStatus(row.is_conducted ? 'completed' : (row.lesson_status || 'scheduled') as LessonStatus);
     setFormat(row.online_url ? 'online' : 'offline');
     setTopic(row.topic || '');
     setSourceLessonId(row.source_lesson_id || '');
+    setLinkedLessonId(row.source_lesson_id || '');
     const nextBlocks = emptyBlockDraft();
-    ((row.lesson_plan_blocks as any[]) || []).forEach((block: any) => {
+    (row.lesson_plan_blocks || []).forEach(block => {
       const kind = block.block_kind as LessonBlockKind;
       if (!nextBlocks[kind]) return;
       nextBlocks[kind] = {
@@ -665,8 +504,8 @@ function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: Use
       };
     });
     setBlocks(nextBlocks);
-    window.requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    onToast(labels.editLesson);
+    setMaterialsOpen(Boolean(row.source_lesson_id || row.lesson_plan_blocks?.length));
+    setOpen(true);
   };
 
   const confirmDeleteLesson = async () => {
@@ -679,9 +518,9 @@ function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: Use
         setBlocks(emptyBlockDraft());
         setTopic('');
       }
-      await refreshSchedule();
+      onChange();
       setDeleteTarget(null);
-      onToast(`🗑️ ${labels.deleteLesson}`);
+      onToast(copy.deleted);
     } catch (error) {
       onToast(friendlyActionError(error), 'error');
     } finally {
@@ -693,173 +532,327 @@ function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: Use
     setBlocks(prev => ({ ...prev, [kind]: { ...prev[kind], ...patch } }));
   };
 
-  return (
-    <div className="space-y-6">
-    <div ref={formRef} className="glass rounded-3xl p-6 scroll-mt-24">
-      <div className="mb-5 flex items-start gap-3">
-        <div className="rounded-2xl bg-pink-100 p-3 text-pink-500"><CalendarPlus className="h-5 w-5" /></div>
-        <div>
-          <h3 className="font-display font-bold text-xl text-purple-700">{editingLessonId ? labels.editLesson : labels.scheduleTitle}</h3>
-          <p className="font-body text-sm text-purple-400">{labels.scheduleHint}</p>
+  const teacherNames = new Map(teachers.map(teacher => [teacher.id, teacherName(teacher)]));
+  const groupNames = new Map(groups.map(group => [group.id, group.name]));
+  const studentNames = new Map(users.map(student => [student.id, student.name]));
+  const query = search.trim().toLocaleLowerCase();
+  const matching = scheduleRows.map(row => ({
+    row,
+    topic: row.topic || labels.noData,
+    teacher: teacherNames.get(row.teacher_id || ''),
+    participant: groupNames.get(row.group_id || '') || studentNames.get(row.user_id),
+    rowStatus: row.is_conducted ? 'completed' : row.lesson_status || 'scheduled',
+  })).filter(({ row, topic, teacher, participant }) => (
+    (!teacherFilter || teacherFilter === row.teacher_id) &&
+    [topic, teacher, participant].some(value => value?.toLocaleLowerCase().includes(query))
+  ));
+  const statusCounts = new Map<string, number>();
+  matching.forEach(({ rowStatus }) => statusCounts.set(rowStatus, (statusCounts.get(rowStatus) ?? 0) + 1));
+  const quickStatuses = [
+    { value: '', label: copy.all, count: matching.length },
+    { value: 'scheduled', label: copy.planned, count: statusCounts.get('scheduled') ?? 0 },
+    { value: 'completed', label: copy.completed, count: statusCounts.get('completed') ?? 0 },
+  ];
+  const otherStatuses = lessonStatuses.filter(item => item !== 'scheduled' && item !== 'completed');
+  const otherStatus = otherStatuses.find(item => item === statusFilter);
+  const filtered = statusFilter ? matching.filter(({ rowStatus }) => statusFilter === rowStatus) : matching;
+  const hasFilters = Boolean(search || teacherFilter || statusFilter);
+  const showsLessons = view === 'lessons';
+  const searchLabel = showsLessons ? copy.search : copy.searchStudents;
+  const searchValue = showsLessons ? search : studentSearch;
+  const changeStatus = (value: string) => { setStatusFilter(value); setPage(0); };
+  const changeSearch = (value: string) => {
+    if (showsLessons) {
+      setSearch(value);
+      setPage(0);
+    } else {
+      setStudentSearch(value);
+    }
+  };
+  const clearSearch = () => { changeSearch(''); searchInput.current?.focus(); };
+  const resetFilters = () => { clearSearch(); setTeacherFilter(''); changeStatus(''); };
+  const locale = scheduleLocale(lang);
+  const pageSize = 8;
+  const pageCount = Math.ceil(filtered.length / pageSize);
+  const currentPage = Math.min(page, Math.max(0, pageCount - 1));
+
+  return <Tabs value={view} onValueChange={setView}>
+    <div className="admin-schedule-controls">
+      <div className="admin-schedule-toolbar" data-view={view}>
+        <TabsList className="admin-schedule-tabs" aria-label={t(lang, 'admin_schedule_tab').replace('📅 ', '')}>
+          <TabsTrigger value="lessons">{labels.allLessons}</TabsTrigger>
+          <TabsTrigger value="students">{t(lang, 'admin_schedule_title').replace('📅 ', '')}</TabsTrigger>
+        </TabsList>
+        <div className="admin-schedule-search">
+          <Search size={18} aria-hidden="true" />
+          <input ref={searchInput} type="search" placeholder={searchLabel} aria-label={searchLabel} value={searchValue} onChange={event => changeSearch(event.target.value)} />
+          {searchValue && <button type="button" aria-label={copy.clearSearch} onClick={clearSearch}><X size={16} /></button>}
         </div>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <label className="font-body text-sm font-700 text-purple-600">{labels.teacher}
-          <Select value={teacherId || undefined} onValueChange={value => { setTeacherId(value); setGroupId(''); setStudentId(''); }}>
-            <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.selectTeacher} /></SelectTrigger>
-            <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{teachers.length ? teachers.map(teacher => <SelectItem key={teacher.id} value={teacher.id}>{teacherName(teacher)}</SelectItem>) : <SelectEmpty text={labels.empty} />}</SelectContent>
+        {showsLessons && (
+          <Select value={teacherFilter || 'all'} onValueChange={value => { setTeacherFilter(value === 'all' ? '' : value); setPage(0); }}>
+            <SelectTrigger className="admin-schedule-input admin-schedule-teacher-filter" aria-label={labels.teacher}>
+              <UserRound size={16} aria-hidden="true" /><SelectValue />
+            </SelectTrigger>
+            <SelectContent smoothScroll className="admin-schedule-options" position="popper">
+              <SelectItem value="all">{copy.allTeachers}</SelectItem>
+              {teachers.map(teacher => <SelectItem key={teacher.id} value={teacher.id}>{teacherName(teacher)}</SelectItem>)}
+            </SelectContent>
           </Select>
-        </label>
-        <label className="font-body text-sm font-700 text-purple-600">{labels.group} / {labels.student}
-          <div className="mt-2 flex rounded-2xl bg-white/70 p-1">
-            {(['group', 'student'] as const).map(mode => <button key={mode} type="button" onClick={() => { setTargetMode(mode); setGroupId(''); setStudentId(''); }} className={`flex-1 rounded-xl px-3 py-2 text-xs font-800 transition ${targetMode === mode ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow' : 'text-purple-500 hover:bg-pink-50'}`}>{mode === 'group' ? labels.group : labels.student}</button>)}
-          </div>
-        </label>
-        {targetMode === 'group' ? (
-          <label className="font-body text-sm font-700 text-purple-600">{labels.group}
-            <Select value={groupId || undefined} onValueChange={setGroupId}>
-              <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.group} /></SelectTrigger>
-              <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{assignedGroups.length ? assignedGroups.map(group => <SelectItem key={group.id} value={group.id}>{group.name} · {group.studentIds.length}</SelectItem>) : <SelectEmpty text={selectedTeacher ? labels.noGroups : labels.selectTeacher} />}</SelectContent>
-            </Select>
-          </label>
-        ) : (
-          <label className="font-body text-sm font-700 text-purple-600">{labels.student}
-            <Select value={studentId || undefined} onValueChange={setStudentId}>
-              <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.student} /></SelectTrigger>
-              <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{assignedStudents.length ? assignedStudents.map(student => <SelectItem key={student.id} value={student.id}>{student.name}</SelectItem>) : <SelectEmpty text={selectedTeacher ? labels.noStudents : labels.selectTeacher} />}</SelectContent>
-            </Select>
-          </label>
         )}
-        <label className="font-body text-sm font-700 text-purple-600">{labels.date}<input type="date" value={date} onChange={e => setDate(e.target.value)} className="input-magic mt-2" /></label>
-        <label className="font-body text-sm font-700 text-purple-600">{labels.time}<input type="time" value={time} onChange={e => setTime(e.target.value)} className="input-magic mt-2" /></label>
-        <label className="font-body text-sm font-700 text-purple-600">{labels.duration}<input type="number" min={15} step={5} value={duration} onChange={e => setDuration(Number(e.target.value) || 50)} className="input-magic mt-2" /></label>
-        <label className="font-body text-sm font-700 text-purple-600">{labels.format}
-          <Select value={format} onValueChange={value => setFormat(value as 'online' | 'offline')}>
-            <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue /></SelectTrigger>
-            <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95"><SelectItem value="online">{labels.online}</SelectItem><SelectItem value="offline">{labels.offline}</SelectItem></SelectContent>
-          </Select>
-        </label>
-        <label className="font-body text-sm font-700 text-purple-600">{labels.status}
-          <Select value={status} onValueChange={value => setStatus(value as LessonStatus)}>
-            <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue /></SelectTrigger>
-            <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{(['scheduled', 'upcoming', 'ready', 'in_progress', 'completed', 'cancelled', 'rescheduled'] as LessonStatus[]).map(item => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
-          </Select>
-        </label>
-        <label className="font-body text-sm font-700 text-purple-600 lg:col-span-2">{labels.topic}<input value={topic} onChange={e => setTopic(e.target.value)} placeholder="Colors, Family, Unit 1..." className="input-magic mt-2" /></label>
+        <button type="button" className="admin-schedule-button admin-schedule-primary admin-schedule-assign" onClick={openCreate}>
+          <Plus size={19} aria-hidden="true" />{copy.assign}
+        </button>
       </div>
-      <div className="mt-5 grid gap-4 lg:grid-cols-3">
-        <label className="font-body text-sm font-700 text-purple-600">Workbook
-          <Select value={workbookId || undefined} onValueChange={value => { setWorkbookId(value); setUnitId(''); setSourceLessonId(''); }}>
-            <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder="Workbook" /></SelectTrigger>
-            <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{workbooks.length ? workbooks.map(workbook => <SelectItem key={workbook.id} value={workbook.id}>{workbook.title}</SelectItem>) : <SelectEmpty text={labels.noWorkbooks} />}</SelectContent>
-          </Select>
-        </label>
-        <label className="font-body text-sm font-700 text-purple-600">{labels.unit}
-          <Select value={unitId || undefined} onValueChange={value => { setUnitId(value); setSourceLessonId(''); }}>
-            <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.unit} /></SelectTrigger>
-            <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{units.length ? units.map(unit => <SelectItem key={unit.id} value={unit.id}>{unit.unit_number}. {unit.title}</SelectItem>) : <SelectEmpty text={workbookId ? labels.noUnits : 'Workbook'} />}</SelectContent>
-          </Select>
-        </label>
-        <label className="font-body text-sm font-700 text-purple-600">{labels.lesson}
-          <Select value={sourceLessonId || undefined} onValueChange={value => { setSourceLessonId(value); const lesson = lessons.find(item => item.id === value); if (lesson && !topic) setTopic(lesson.title); }}>
-            <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.lesson} /></SelectTrigger>
-            <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{lessons.length ? lessons.map(lesson => <SelectItem key={lesson.id} value={lesson.id}>{lesson.lesson_number}. {lesson.title} · {lesson.type}</SelectItem>) : <SelectEmpty text={unitId ? labels.noLessons : labels.unit} />}</SelectContent>
-          </Select>
-        </label>
-      </div>
-      <div className="mt-5">
-        <h4 className="mb-3 font-display font-bold text-purple-700">{labels.blocks}</h4>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {lessonBlockOptions.map(option => {
-            const draft = blocks[option.kind];
-            const matchingLessons = lessons.filter(lesson => lesson.type === option.lessonType);
-            const sourceOptions = matchingLessons.length ? matchingLessons : lessons;
-            return (
-              <div key={option.kind} className={`rounded-3xl border p-4 transition-all ${draft.enabled ? 'border-pink-200 bg-gradient-to-br from-pink-50 to-purple-50 shadow-[0_14px_34px_rgba(236,72,153,0.12)]' : 'border-purple-100 bg-white/70 hover:border-pink-100 hover:bg-white'}`}>
-                <label className="flex items-center gap-3 font-body text-sm font-900 text-purple-700">
-                  <span className={`grid h-9 w-9 place-items-center rounded-2xl ${draft.enabled ? 'bg-gradient-to-br from-pink-400 to-purple-400 text-white' : 'bg-purple-50 text-purple-500'}`}>{option.emoji}</span>
-                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                  <input type="checkbox" checked={draft.enabled} onChange={event => updateBlock(option.kind, { enabled: event.target.checked })} className="h-5 w-5 accent-pink-500" />
-                </label>
-                <div className="mt-3 grid grid-cols-2 rounded-2xl bg-white/75 p-1">
-                  <button
-                    type="button"
-                    onClick={() => updateBlock(option.kind, { enabled: true, materialMode: 'file_link' })}
-                    className={`rounded-xl px-2 py-2 font-body text-[11px] font-900 transition ${draft.enabled && draft.materialMode === 'file_link' ? 'bg-white text-purple-700 shadow-sm' : 'text-purple-300 hover:text-purple-500'}`}
-                  >
-                    {lang === 'en' ? 'Link' : lang === 'ua' ? 'Посилання' : 'Ссылка'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateBlock(option.kind, { enabled: true, materialMode: 'interactive', materialUrl: '' })}
-                    className={`rounded-xl px-2 py-2 font-body text-[11px] font-900 transition ${draft.enabled && draft.materialMode === 'interactive' ? 'bg-gradient-to-r from-blue-100 to-pink-100 text-blue-600 shadow-sm' : 'text-purple-300 hover:text-purple-500'}`}
-                  >
-                    {lang === 'en' ? 'Interactive' : lang === 'ua' ? 'Інтерактив' : 'Интерактив'}
-                  </button>
-                </div>
-                {draft.enabled && (
-                  <div className="mt-3 space-y-2">
-                    <Select value={draft.sourceLessonId || undefined} onValueChange={value => updateBlock(option.kind, { sourceLessonId: value, materialTitle: lessons.find(lesson => lesson.id === value)?.title || draft.materialTitle })}>
-                      <SelectTrigger className="input-magic h-auto text-xs"><SelectValue placeholder={draft.materialMode === 'interactive' ? (lang === 'en' ? 'Interactive lesson' : lang === 'ua' ? 'Інтерактивний урок' : 'Интерактивный урок') : labels.lesson} /></SelectTrigger>
-                      <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{sourceOptions.length ? sourceOptions.map(lesson => <SelectItem key={lesson.id} value={lesson.id}>{lesson.title}</SelectItem>) : <SelectEmpty text={labels.noLessons} />}</SelectContent>
-                    </Select>
-                    <input value={draft.materialTitle} onChange={event => updateBlock(option.kind, { materialTitle: event.target.value })} placeholder={labels.materials} className="input-magic text-xs" />
-                    {draft.materialMode === 'file_link' ? (
-                      <input value={draft.materialUrl} onChange={event => updateBlock(option.kind, { materialUrl: event.target.value })} placeholder="https://..." className="input-magic text-xs" />
-                    ) : (
-                      <div className="rounded-2xl border border-blue-100 bg-blue-50/60 px-3 py-2 font-body text-[11px] font-800 text-blue-500">
-                        {lang === 'en'
-                          ? 'The student will open this as an interactive assignment. The result will return to the teacher automatically.'
-                          : lang === 'ua'
-                            ? 'Учень відкриє це як інтерактивне завдання. Результат автоматично повернеться вчителю.'
-                            : 'Ученик откроет это как интерактивное задание. Результат автоматически вернётся учителю.'}
-                      </div>
-                    )}
-                    <textarea value={draft.adminNote} onChange={event => updateBlock(option.kind, { adminNote: event.target.value })} placeholder={lang === 'en' ? 'Admin note' : lang === 'ua' ? 'Нотатка адміністратора' : 'Заметка администратора'} className="input-magic min-h-16 text-xs" />
+      {showsLessons && <div className="admin-schedule-status-filters" role="group" aria-label={labels.status}>
+        {quickStatuses.map(({ value, label, count }) => (
+          <button key={value} type="button" aria-pressed={statusFilter === value} className="admin-schedule-filter-chip" onClick={() => changeStatus(value)}>
+            {label}{!loading && !loadError && <span className="admin-schedule-count">{count}</span>}
+          </button>
+        ))}
+        <Select value={otherStatus ?? ''} onValueChange={changeStatus}>
+          <SelectTrigger className="admin-schedule-filter-chip" aria-label={copy.otherStatuses} data-active={Boolean(otherStatus)}>
+            <SelectValue placeholder={copy.otherStatuses} />
+          </SelectTrigger>
+          <SelectContent smoothScroll className="admin-schedule-options" position="popper">
+            {otherStatuses.map(item => <SelectItem key={item} value={item}>{adminLessonStatus(item, lang)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {hasFilters && <button type="button" className="admin-schedule-reset" onClick={resetFilters}><X size={15} aria-hidden="true" />{copy.reset}</button>}
+      </div>}
+    </div>
+    <TabsContent value="lessons" forceMount className="admin-schedule-tab">
+      {loading ? <p className="admin-schedule-panel admin-schedule-empty" role="status"><Loader2 size={22} className="animate-spin" aria-hidden="true" />{copy.loading}</p> : loadError ? (
+        <div className="admin-schedule-panel admin-schedule-empty" role="alert"><p>{loadError}</p><button type="button" className="admin-schedule-button" onClick={() => setReload(value => value + 1)}>{copy.retry}</button></div>
+      ) : filtered.length ? (
+        <div className="admin-schedule-panel admin-schedule-agenda">
+          <div className="admin-schedule-list-labels" aria-hidden="true">
+            <span>{copy.when}</span><span>{copy.lesson}</span><span>{labels.teacher}</span><span>{labels.status}</span><span>{copy.action}</span>
+          </div>
+          <ul className="admin-schedule-list">
+            {filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ row, topic, teacher, participant, rowStatus }) => {
+              const date = adminLessonDate(row);
+              const type = row.lesson_type === 'trial' ? 'trial' : row.group_id || row.lesson_type === 'group' ? 'group' : 'individual';
+              const timeLabel = scheduleTime(row.time);
+              const lessonTeacher = teachers.find(item => item.id === row.teacher_id);
+              const count = row.lesson_plan_blocks?.length || 0;
+              return (
+                <li key={row.id} className="admin-schedule-lesson" data-type={type}>
+                  <div className="admin-schedule-when">
+                    <span className="admin-schedule-date-tile" aria-hidden="true" data-missing={!date}>
+                      {date ? <><span>{date.toLocaleDateString(locale, { month: 'short' }).replace(/\.$/, '')}</span><b>{date.getDate()}</b><small>{date.getFullYear()}</small></> : <><b>—</b><small>{copy.noDate}</small></>}
+                    </span>
+                    <div>
+                      <strong>{timeLabel}</strong>
+                      {date ? <><small aria-hidden="true">{date.toLocaleDateString(locale, { weekday: 'long' })}</small><span className="sr-only">{date.toLocaleDateString(locale, { dateStyle: 'long' })}</span></> : <><small>{adminWeekday(row.day, lang)}</small><span className="sr-only">{copy.noDate}</span></>}
+                    </div>
                   </div>
+                  <div className="admin-schedule-topic">
+                    <strong>{topic}</strong>
+                    <div className="admin-schedule-lesson-meta">
+                      <span>{participant || labels.noData}</span><span className="admin-schedule-format">{copy[type]}</span>
+                      {count > 0 && <span title={copy.blocks}><Layers size={13} aria-hidden="true" /><span className="sr-only">{copy.blocks} </span>{count}</span>}
+                    </div>
+                  </div>
+                  <div className="admin-schedule-teacher">
+                    {teacher ? <><TeacherAvatar src={lessonTeacher?.avatarUrl} name={teacher} size="sm" />{teacher}</> : '—'}
+                  </div>
+                  <span className="admin-schedule-status" data-status={rowStatus}>{adminLessonStatus(rowStatus, lang)}</span>
+                  <div className="admin-schedule-row-actions">
+                    <button type="button" className="admin-schedule-icon-button" onClick={event => editLesson(row, event.currentTarget)} aria-label={`${labels.editLesson} · ${topic}`} title={labels.editLesson}><Pencil size={16} /></button>
+                    <button type="button" className="admin-schedule-icon-button admin-schedule-danger admin-trash-button" onClick={() => setDeleteTarget(row)} aria-label={`${labels.deleteLesson} · ${topic}`} title={labels.deleteLesson}><Trash2 size={16} /></button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {pageCount > 1 && (
+            <div className="admin-schedule-pagination">
+              <button type="button" className="admin-schedule-icon-button" aria-label={copy.previous} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={18} /></button>
+              <button type="button" className="admin-schedule-icon-button" aria-label={copy.next} disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRight size={18} /></button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="admin-schedule-panel admin-schedule-empty" role="status">
+          <span className="admin-schedule-icon"><CalendarDays size={23} aria-hidden="true" /></span>
+          <p>{hasFilters ? copy.noMatches : copy.noLessons}</p>
+        </div>
+      )}
+    </TabsContent>
+    <TabsContent value="students" forceMount className="admin-schedule-tab">
+      <AdminStudentSchedules lang={lang} users={users} query={studentSearch} renderAvatar={user => <UserAvatar user={user} />} onToast={onToast}
+        revision={revision} onChange={onChange} />
+    </TabsContent>
+
+    {open && <Dialog open onOpenChange={value => { if (!value && !saving) setOpen(false); }}>
+      <DialogContent className="admin-schedule admin-schedule-dialog" overlayClassName="admin-schedule-overlay"
+        onCloseAutoFocus={event => { event.preventDefault(); returnFocus.current?.focus(); }}>
+        <header className="admin-schedule-dialog-heading">
+          <span className="admin-schedule-icon"><CalendarPlus size={24} aria-hidden="true" /></span>
+          <div><DialogTitle>{editingLessonId ? labels.editLesson : labels.scheduleTitle}</DialogTitle><DialogDescription>{labels.scheduleHint}</DialogDescription></div>
+        </header>
+        <form onSubmit={handleSave} className="admin-schedule-form">
+          <fieldset className="admin-schedule-form-scroll" disabled={saving}>
+            <section className="admin-schedule-form-section">
+              <h4>{copy.participants}</h4>
+              <div className="admin-schedule-fields admin-schedule-edit-target">
+                <label className="admin-schedule-field">{labels.teacher}
+                  <Select value={teacherId || undefined} onValueChange={value => { setTeacherId(value); setGroupId(''); setStudentId(''); }}>
+                    <SelectTrigger aria-label={labels.teacher} className="admin-schedule-input"><SelectValue placeholder={labels.selectTeacher} /></SelectTrigger>
+                    <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}>{teachers.length ? teachers.map(teacher => <SelectItem key={teacher.id} value={teacher.id}>{teacherName(teacher)}</SelectItem>) : <SelectEmpty text={labels.empty} />}</SelectContent>
+                  </Select>
+                </label>
+                <div className="admin-schedule-field"><span>{copy.recipient}</span>
+                  <div className="admin-schedule-segments admin-schedule-recipient" role="group" aria-label={copy.recipient}>
+                    {(['group', 'student'] as const).map(mode => <button key={mode} type="button" aria-pressed={targetMode === mode} onClick={() => { if (targetMode !== mode) { setTargetMode(mode); setGroupId(''); setStudentId(''); } }}>{mode === 'group' ? labels.group : labels.student}</button>)}
+                  </div>
+                </div>
+                {targetMode === 'group' ? (
+                  <label className="admin-schedule-field">{labels.group}
+                    <Select value={groupId || undefined} onValueChange={setGroupId}>
+                      <SelectTrigger aria-label={labels.group} className="admin-schedule-input"><SelectValue placeholder={copy.selectGroup} /></SelectTrigger>
+                      <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}>{assignedGroups.length ? assignedGroups.map(group => <SelectItem key={group.id} value={group.id}>{group.name} · {group.studentIds.length}</SelectItem>) : <SelectEmpty text={selectedTeacher ? labels.noGroups : labels.selectTeacher} />}</SelectContent>
+                    </Select>
+                  </label>
+                ) : (
+                  <label className="admin-schedule-field">{labels.student}
+                    <Select value={studentId || undefined} onValueChange={setStudentId}>
+                      <SelectTrigger aria-label={labels.student} className="admin-schedule-input"><SelectValue placeholder={copy.selectStudent} /></SelectTrigger>
+                      <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}>{assignedStudents.length ? assignedStudents.map(student => <SelectItem key={student.id} value={student.id}>{student.name}</SelectItem>) : <SelectEmpty text={selectedTeacher ? labels.noStudents : labels.selectTeacher} />}</SelectContent>
+                    </Select>
+                  </label>
                 )}
               </div>
-            );
-          })}
-        </div>
-      </div>
-      <div className="mt-5 flex flex-wrap gap-3">
-        <button onClick={handleSave} disabled={saving} className="btn-magic inline-flex items-center gap-2 px-6 py-3 text-white font-display font-bold disabled:opacity-60"><CheckCircle2 className="h-4 w-4" />{saving ? '...' : labels.saveLesson}</button>
-        {editingLessonId && <button onClick={() => { setEditingLessonId(null); setBlocks(emptyBlockDraft()); setTopic(''); }} className="btn-outline px-5 py-3 font-display font-bold text-sm">{t(lang, 'admin_cancel_btn')}</button>}
-      </div>
-    </div>
-
-    <div className="glass rounded-3xl p-6">
-      <h3 className="mb-4 font-display font-bold text-xl text-purple-700">{labels.allLessons}</h3>
-      <div className="space-y-3">
-        {scheduleRows.map(row => {
-          const teacher = teachers.find(item => item.id === row.teacher_id);
-          const group = groups.find(item => item.id === row.group_id);
-          const student = users.find(item => item.id === row.user_id);
-          return (
-            <div key={row.id} className="rounded-2xl border border-purple-100 bg-white/70 p-4">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div>
-                  <div className="font-display font-bold text-purple-700">{row.topic || labels.noData}</div>
-                  <div className="font-body text-xs text-purple-400">{teacherName(teacher)} · {group?.name || student?.name || labels.noData} · {row.scheduled_date || row.day} {row.time}</div>
-                  <div className="mt-1 font-body text-xs text-purple-300">{row.lesson_status} · {row.lesson_type} · {(row.lesson_plan_blocks || []).length} {labels.blocks}</div>
+            </section>
+            <section className="admin-schedule-form-section">
+              <h4>{copy.details}</h4>
+              <div className="admin-schedule-fields">
+                <div className="admin-schedule-field"><label htmlFor="admin-lesson-date">{labels.date}</label>
+                  <DatePicker id="admin-lesson-date" label={labels.date} value={date} lang={lang} onChange={setDate} compact openBelow clearable={!!editingLessonId}
+                    className="admin-schedule-input admin-schedule-picker-trigger" popoverClassName="admin-schedule admin-schedule-picker-popup" />
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => editLesson(row)} className="rounded-xl bg-purple-100 px-3 py-2 font-body text-xs font-800 text-purple-600 hover:bg-purple-200">{labels.editLesson}</button>
-                  <button onClick={() => setDeleteTarget(row)} className="inline-flex items-center gap-1 rounded-xl bg-red-50 px-3 py-2 font-body text-xs font-800 text-red-500 hover:bg-red-100"><Trash2 className="h-3.5 w-3.5" />{labels.deleteLesson}</button>
+                <div className="admin-schedule-field"><label htmlFor="admin-lesson-time">{labels.time}</label>
+                  <ConferenceTime id="admin-lesson-time" label={labels.time} value={time} lang={lang} onChange={setTime}
+                    triggerClassName="admin-schedule-input admin-schedule-picker-trigger" popoverClassName="admin-schedule admin-schedule-picker-popup" optionsClassName="admin-schedule-options admin-schedule-time-options" />
+                </div>
+                <div className="admin-schedule-field"><label htmlFor="admin-lesson-duration">{labels.duration} ({labels.minutes})</label>
+                  <AdminLessonDuration id="admin-lesson-duration" label={labels.duration} value={duration} lang={lang} onChange={setDuration} />
+                </div>
+                <label className="admin-schedule-field">{labels.topic}<input value={topic} onChange={e => setTopic(e.target.value)} placeholder="Colors, Family, Unit 1…" className="admin-schedule-input" /></label>
+                <label className="admin-schedule-field">{labels.format}
+                  <Select value={format} onValueChange={value => setFormat(value as 'online' | 'offline')}>
+                    <SelectTrigger aria-label={labels.format} className="admin-schedule-input"><SelectValue /></SelectTrigger>
+                    <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}><SelectItem value="online">{labels.online}</SelectItem><SelectItem value="offline">{labels.offline}</SelectItem></SelectContent>
+                  </Select>
+                </label>
+                <label className="admin-schedule-field">{labels.status}
+                  <Select value={status} onValueChange={value => setStatus(value as LessonStatus)}>
+                    <SelectTrigger aria-label={labels.status} className="admin-schedule-input"><SelectValue /></SelectTrigger>
+                    <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}>{lessonStatuses.map(item => <SelectItem key={item} value={item}>{adminLessonStatus(item, lang)}</SelectItem>)}</SelectContent>
+                  </Select>
+                </label>
+              </div>
+            </section>
+            <section className="admin-schedule-form-section admin-schedule-materials">
+              <h4>
+                <button type="button" className="admin-schedule-disclosure" aria-expanded={materialsOpen} aria-controls="admin-schedule-materials" onClick={() => setMaterialsOpen(value => !value)}>
+                  {copy.materials}<ChevronDown size={17} aria-hidden="true" />
+                </button>
+              </h4>
+              <div id="admin-schedule-materials" hidden={!materialsOpen}>
+                <div className="admin-schedule-fields admin-schedule-workbook-fields">
+                  <label className="admin-schedule-field"><span className="admin-schedule-workbook-label">{copy.workbook}</span>
+                    <Select value={workbookId || undefined} onValueChange={value => { setLinkedLessonId(''); setWorkbookId(value); setUnits([]); setUnitId(''); setLessons([]); setSourceLessonId(''); }}>
+                      <SelectTrigger aria-label={copy.workbook} className="admin-schedule-input"><SelectValue placeholder={copy.workbook} /></SelectTrigger>
+                      <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}>{workbooks.length ? workbooks.map(workbook => <SelectItem key={workbook.id} value={workbook.id}>{workbook.title}</SelectItem>) : <SelectEmpty text={labels.noWorkbooks} />}</SelectContent>
+                    </Select>
+                  </label>
+                  <label className="admin-schedule-field"><span className="admin-schedule-workbook-label">{copy.unit}</span>
+                    <Select disabled={!workbookId} value={unitId || undefined} onValueChange={value => { setLinkedLessonId(''); setUnitId(value); setLessons([]); setSourceLessonId(''); }}>
+                      <SelectTrigger aria-label={copy.unit} className="admin-schedule-input"><SelectValue placeholder={copy.unit} /></SelectTrigger>
+                      <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}>{units.length ? units.map(unit => <SelectItem key={unit.id} value={unit.id}>{unit.unit_number}. {unit.title}</SelectItem>) : <SelectEmpty text={workbookId ? labels.noUnits : 'Workbook'} />}</SelectContent>
+                    </Select>
+                  </label>
+                  <label className="admin-schedule-field"><span className="admin-schedule-workbook-label">{copy.lesson}</span>
+                    <Select disabled={!unitId} value={sourceLessonId || undefined} onValueChange={value => { setSourceLessonId(value); const lesson = lessons.find(item => item.id === value); if (lesson && !topic) setTopic(lesson.title); }}>
+                      <SelectTrigger aria-label={copy.lesson} className="admin-schedule-input"><SelectValue placeholder={copy.lesson} /></SelectTrigger>
+                      <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}>{lessons.length ? lessons.map(lesson => <SelectItem key={lesson.id} value={lesson.id}>{lesson.lesson_number}. {lesson.title} · {lesson.type}</SelectItem>) : <SelectEmpty text={unitId ? labels.noLessons : labels.unit} />}</SelectContent>
+                    </Select>
+                  </label>
+                </div>
+                <div className="admin-schedule-blocks">
+                  <div className="admin-schedule-blocks-heading"><h5>{labels.blocks}</h5><span>{lessonBlockOptions.filter(option => blocks[option.kind].enabled).length} / {lessonBlockOptions.length}</span></div>
+                  <div className="admin-schedule-block-grid">
+                    {lessonBlockOptions.map(option => {
+                      const draft = blocks[option.kind];
+                      const matchingLessons = lessons.filter(lesson => lesson.type === option.lessonType);
+                      const sourceOptions = matchingLessons.length ? matchingLessons : lessons;
+                      return (
+                        <div key={option.kind} className="admin-schedule-block" data-enabled={draft.enabled}>
+                          <label className="admin-schedule-block-label">
+                            <span className="admin-schedule-block-name">{option.label}</span>
+                            <span className="admin-schedule-block-toggle"><input type="checkbox" checked={draft.enabled} onChange={event => updateBlock(option.kind, { enabled: event.target.checked })} className="admin-schedule-checkbox" /><Check size={14} strokeWidth={3} aria-hidden="true" /></span>
+                          </label>
+                          <div className="admin-schedule-segments">
+                            <button
+                              type="button"
+                              onClick={() => updateBlock(option.kind, { enabled: true, materialMode: 'file_link' })}
+                              aria-pressed={draft.enabled && draft.materialMode === 'file_link'}
+                            >
+                              {lang === 'en' ? 'Link' : lang === 'ua' ? 'Посилання' : 'Ссылка'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateBlock(option.kind, { enabled: true, materialMode: 'interactive', materialUrl: '' })}
+                              aria-pressed={draft.enabled && draft.materialMode === 'interactive'}
+                            >
+                              {lang === 'en' ? 'Interactive' : lang === 'ua' ? 'Інтерактив' : 'Интерактив'}
+                            </button>
+                          </div>
+                          {draft.enabled && (
+                            <div className="admin-schedule-block-details">
+                              <Select value={draft.sourceLessonId || undefined} onValueChange={value => updateBlock(option.kind, { sourceLessonId: value, materialTitle: lessons.find(lesson => lesson.id === value)?.title || draft.materialTitle })}>
+                                <SelectTrigger className="admin-schedule-input"><SelectValue placeholder={draft.materialMode === 'interactive' ? (lang === 'en' ? 'Interactive lesson' : lang === 'ua' ? 'Інтерактивний урок' : 'Интерактивный урок') : copy.lesson} /></SelectTrigger>
+                                <SelectContent smoothScroll className="admin-schedule-options admin-schedule-dialog-options" position="popper" sideOffset={5}>{sourceOptions.length ? sourceOptions.map(lesson => <SelectItem key={lesson.id} value={lesson.id}>{lesson.title}</SelectItem>) : <SelectEmpty text={labels.noLessons} />}</SelectContent>
+                              </Select>
+                              <input value={draft.materialTitle} onChange={event => updateBlock(option.kind, { materialTitle: event.target.value })} aria-label={labels.materials} placeholder={labels.materials} className="admin-schedule-input" />
+                              {draft.materialMode === 'file_link' ? (
+                                <input value={draft.materialUrl} onChange={event => updateBlock(option.kind, { materialUrl: event.target.value })} aria-label={lang === 'en' ? 'Link' : lang === 'ua' ? 'Посилання' : 'Ссылка'} placeholder="https://..." className="admin-schedule-input admin-schedule-block-url" />
+                              ) : (
+                                <div className="admin-schedule-block-hint">
+                                  {lang === 'en'
+                                    ? 'The student will open this as an interactive assignment. The result will return to the teacher automatically.'
+                                    : lang === 'ua'
+                                      ? 'Учень відкриє це як інтерактивне завдання. Результат автоматично повернеться вчителю.'
+                                      : 'Ученик откроет это как интерактивное задание. Результат автоматически вернётся учителю.'}
+                                </div>
+                              )}
+                              <textarea value={draft.adminNote} onChange={event => updateBlock(option.kind, { adminNote: event.target.value })} aria-label={lang === 'en' ? 'Admin note' : lang === 'ua' ? 'Нотатка адміністратора' : 'Заметка администратора'} placeholder={lang === 'en' ? 'Admin note' : lang === 'ua' ? 'Нотатка адміністратора' : 'Заметка администратора'} className="admin-schedule-input" />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-        {scheduleRows.length === 0 && <div className="rounded-2xl bg-white/60 p-5 font-body text-purple-300">{labels.empty}</div>}
-      </div>
-    </div>
+            </section>
+          </fieldset>
+          <footer className="admin-schedule-dialog-footer">
+            {formError && <p className="admin-schedule-error" role="alert">{formError}</p>}
+            <button type="button" className="admin-schedule-button" onClick={() => setOpen(false)} disabled={saving}>{t(lang, 'admin_cancel')}</button>
+            <button type="submit" className="admin-schedule-button admin-schedule-primary" disabled={saving}>
+              {saving ? <Loader2 size={17} className="animate-spin" /> : <CheckCircle2 size={17} />}{labels.saveLesson}
+            </button>
+          </footer>
+        </form>
+      </DialogContent>
+    </Dialog>}
     <AnimatePresence>
       {deleteTarget && (
         <ConfirmActionModal
           title={labels.deleteLesson}
-          message={labels.deleteConfirm}
+          message={<>{labels.deleteConfirm}<br /><strong>{deleteTarget.topic}</strong></>}
           confirmLabel={labels.deleteLesson}
           cancelLabel={t(lang, 'admin_cancel')}
           onConfirm={confirmDeleteLesson}
@@ -868,11 +861,40 @@ function TeacherLessonPlanner({ lang, users, onToast }: { lang: Lang; users: Use
         />
       )}
     </AnimatePresence>
+  </Tabs>;
+}
+
+const contentIcons = { lesson: BookOpen, homework: Pencil, practice: Gamepad2, grammar: NotebookPen, listening: Headphones, checkpoint: Flag };
+type PlannerBlock = 'theory' | 'lesson_tasks' | 'homework' | 'practice' | 'grammar' | 'listening' | 'checkpoint';
+
+function ContentSelect({ label, placeholder = label, value, onChange, children, disabled, triggerRef }: {
+  label: string;
+  placeholder?: string;
+  value: string;
+  onChange: (value: string) => void;
+  children: ReactNode;
+  disabled?: boolean;
+  triggerRef?: Ref<HTMLButtonElement>;
+}) {
+  return (
+    <div className="admin-content__field">
+      <span className="admin-content__field-label">{label}</span>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger ref={triggerRef} aria-label={label} className="admin-content__input"><SelectValue placeholder={placeholder} /></SelectTrigger>
+        <SelectContent className="admin-content__options">{children}</SelectContent>
+      </Select>
     </div>
   );
 }
 
-function TeacherContentPlanner({ lang, users, onToast }: { lang: Lang; users: User[]; onToast: (msg: string, type?: 'success' | 'error') => void }) {
+function TeacherContentPlanner({ lang, users, onToast, onAssigned, disabled }: {
+  lang: Lang;
+  users: User[];
+  onToast: (msg: string, type?: 'success' | 'error') => void;
+  onAssigned: (studentIds: string[]) => void;
+  disabled: boolean;
+}) {
+  const copy = adminContentCopy[lang];
   const labels = teacherFlowText[lang] || teacherFlowText.ru;
   const [teachers, setTeachers] = useState<TeacherDirectoryItem[]>([]);
   const [groups, setGroups] = useState<StudentGroup[]>([]);
@@ -882,6 +904,7 @@ function TeacherContentPlanner({ lang, users, onToast }: { lang: Lang; users: Us
   const [studentId, setStudentId] = useState('');
   const [title, setTitle] = useState('');
   const [link, setLink] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [materialMode, setMaterialMode] = useState<'file_link' | 'interactive'>('file_link');
   const [workbooks, setWorkbooks] = useState<Workbook[]>([]);
   const [workbookId, setWorkbookId] = useState('');
@@ -889,9 +912,9 @@ function TeacherContentPlanner({ lang, users, onToast }: { lang: Lang; users: Us
   const [unitId, setUnitId] = useState('');
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [interactiveLessonId, setInteractiveLessonId] = useState('');
-  const [blocks, setBlocks] = useState<string[]>([]);
+  const [blocks, setBlocks] = useState<PlannerBlock[]>([]);
   const [saving, setSaving] = useState(false);
-  const blockOptions: Array<{ id: string; label: string; type: ContentType; emoji: string }> = [
+  const blockOptions: Array<{ id: PlannerBlock; label: string; type: ContentType; emoji: string }> = [
     { id: 'theory', label: 'Theory', type: 'lesson', emoji: '📘' },
     { id: 'lesson_tasks', label: 'Lesson Tasks', type: 'practice', emoji: '🧩' },
     { id: 'homework', label: 'Homework', type: 'homework', emoji: '📚' },
@@ -910,22 +933,21 @@ function TeacherContentPlanner({ lang, users, onToast }: { lang: Lang; users: Us
   }, [onToast, users]);
 
   useEffect(() => {
-    if (!workbookId) {
-      setUnits([]);
-      setUnitId('');
-      setInteractiveLessonId('');
-      return;
-    }
-    listUnits(workbookId).then(setUnits).catch(error => onToast(friendlyActionError(error), 'error'));
+    if (!workbookId) return;
+    let active = true;
+    listUnits(workbookId)
+      .then(data => { if (active) setUnits(data); })
+      .catch(error => { if (active) onToast(friendlyActionError(error), 'error'); });
+    return () => { active = false; };
   }, [onToast, workbookId]);
 
   useEffect(() => {
-    if (!unitId) {
-      setLessons([]);
-      setInteractiveLessonId('');
-      return;
-    }
-    listLessons(unitId).then(setLessons).catch(error => onToast(friendlyActionError(error), 'error'));
+    if (!unitId) return;
+    let active = true;
+    listLessons(unitId)
+      .then(data => { if (active) setLessons(data); })
+      .catch(error => { if (active) onToast(friendlyActionError(error), 'error'); });
+    return () => { active = false; };
   }, [onToast, unitId]);
 
   const selectedTeacher = teachers.find(teacher => teacher.id === teacherId) || null;
@@ -934,17 +956,18 @@ function TeacherContentPlanner({ lang, users, onToast }: { lang: Lang; users: Us
   const selectedGroup = groups.find(group => group.id === groupId) || null;
   const selectedStudentIds = targetMode === 'group' ? (selectedGroup?.studentIds || []) : (studentId ? [studentId] : []);
 
-  const toggleBlock = (id: string) => setBlocks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]);
+  const toggleBlock = (id: PlannerBlock) => setBlocks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]);
   const handleSave = async () => {
     if (!selectedTeacher) return onToast(labels.selectTeacher, 'error');
     if (selectedStudentIds.length === 0 || blocks.length === 0) return onToast(labels.selectTarget, 'error');
     if (materialMode === 'interactive' && !interactiveLessonId) return onToast(labels.noLessons, 'error');
     const selectedBlocks = blockOptions.filter(item => blocks.includes(item.id));
     const interactiveLesson = lessons.find(item => item.id === interactiveLessonId) || null;
+    const attachment = materialMode === 'file_link' ? file : null;
     setSaving(true);
     try {
+      const fileUrl = attachment ? await fileToDataUrl(attachment) : null;
       for (const targetStudentId of selectedStudentIds) {
-        const current = await loadStudentContent(targetStudentId);
         const createdAt = Date.now();
         const nextItems: ContentItem[] = selectedBlocks.map(block => ({
           id: crypto.randomUUID(),
@@ -953,257 +976,127 @@ function TeacherContentPlanner({ lang, users, onToast }: { lang: Lang; users: Us
           type: block.type,
           title: `${title || selectedGroup?.name || users.find(user => user.id === targetStudentId)?.name || labels.topic} · ${block.label}`,
           emoji: block.emoji,
-          externalLink: materialMode === 'file_link' ? link || null : null,
+          fileUrl,
+          fileName: attachment?.name ?? null,
+          externalLink: materialMode === 'file_link' && !attachment ? link.trim() || null : null,
           interactiveLessonId: materialMode === 'interactive' ? interactiveLessonId : null,
           materialMode,
           studentResult: materialMode === 'interactive' ? `Interactive: ${interactiveLesson?.title || block.label}` : null,
           unlocked: true,
         }));
-        await saveStudentContent(targetStudentId, [...current, ...nextItems]);
+        await saveStudentContent(targetStudentId, nextItems);
       }
       setTitle('');
       setLink('');
+      setFile(null);
       setMaterialMode('file_link');
       setInteractiveLessonId('');
-      onToast(`✅ ${lang === 'en' ? 'Content assigned' : lang === 'ua' ? 'Контент призначено' : 'Контент назначен'}`);
+      onToast(`✅ ${copy.assigned}`);
     } catch (error) {
       onToast(friendlyActionError(error), 'error');
     } finally {
+      onAssigned(selectedStudentIds);
       setSaving(false);
     }
   };
 
   return (
-    <div className="glass rounded-3xl p-6 mb-6">
-      <div className="mb-5 flex items-start gap-3">
-        <div className="rounded-2xl bg-purple-100 p-3 text-purple-500"><BookOpen className="h-5 w-5" /></div>
-        <div>
-          <h3 className="font-display font-bold text-xl text-purple-700">{lang === 'en' ? 'Assign learning blocks' : lang === 'ua' ? 'Призначити навчальні блоки' : 'Назначить учебные блоки'}</h3>
-          <p className="font-body text-sm text-purple-400">{lang === 'en' ? 'Only selected blocks are created and stay closed until opened for the lesson.' : lang === 'ua' ? 'Створюються тільки вибрані блоки, вони залишаються закритими до відкриття на уроці.' : 'Создаются только выбранные блоки, они остаются закрытыми до открытия на уроке.'}</p>
-        </div>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <label className="font-body text-sm font-700 text-purple-600">{labels.teacher}
-          <Select value={teacherId || undefined} onValueChange={value => { setTeacherId(value); setGroupId(''); setStudentId(''); }}>
-            <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.selectTeacher} /></SelectTrigger>
-            <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{teachers.length ? teachers.map(teacher => <SelectItem key={teacher.id} value={teacher.id}>{teacherName(teacher)}</SelectItem>) : <SelectEmpty text={labels.empty} />}</SelectContent>
-          </Select>
-        </label>
-        <label className="font-body text-sm font-700 text-purple-600">{labels.group} / {labels.student}
-          <div className="mt-2 flex rounded-2xl bg-white/70 p-1">
-            {(['group', 'student'] as const).map(mode => <button key={mode} type="button" onClick={() => { setTargetMode(mode); setGroupId(''); setStudentId(''); }} className={`flex-1 rounded-xl px-3 py-2 text-xs font-800 transition ${targetMode === mode ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow' : 'text-purple-500 hover:bg-pink-50'}`}>{mode === 'group' ? labels.group : labels.student}</button>)}
+    <section className="admin-content__panel admin-content__planner" aria-labelledby="admin-content-assign-heading">
+      <h2 id="admin-content-assign-heading" className="admin-content__heading">{copy.assignTitle}</h2>
+      <div className="admin-content__fields">
+        <ContentSelect label={labels.teacher} placeholder={labels.selectTeacher} value={teacherId}
+          onChange={value => { setTeacherId(value); setGroupId(''); setStudentId(''); }}>
+          {teachers.length ? teachers.map(teacher => <SelectItem key={teacher.id} value={teacher.id}>{teacherName(teacher)}</SelectItem>) : <SelectEmpty text={labels.empty} />}
+        </ContentSelect>
+        <div className="admin-content__field">
+          <span className="admin-content__field-label">{labels.group} / {labels.student}</span>
+          <div className="student-schedule-tabs" role="group" aria-label={`${labels.group} / ${labels.student}`}>
+            {(['group', 'student'] as const).map(mode => (
+              <button key={mode} type="button" aria-pressed={targetMode === mode}
+                onClick={() => { setTargetMode(mode); setGroupId(''); setStudentId(''); }}>
+                {mode === 'group' ? labels.group : labels.student}
+              </button>
+            ))}
           </div>
-        </label>
+        </div>
         {targetMode === 'group' ? (
-          <label className="font-body text-sm font-700 text-purple-600">{labels.group}
-            <Select value={groupId || undefined} onValueChange={setGroupId}>
-              <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.group} /></SelectTrigger>
-              <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{teacherGroups.length ? teacherGroups.map(group => <SelectItem key={group.id} value={group.id}>{group.name} · {group.studentIds.length}</SelectItem>) : <SelectEmpty text={selectedTeacher ? labels.noGroups : labels.selectTeacher} />}</SelectContent>
-            </Select>
-          </label>
+          <ContentSelect key="group" label={labels.group} value={groupId} onChange={setGroupId}>
+            {teacherGroups.length ? teacherGroups.map(group => <SelectItem key={group.id} value={group.id}>{group.name} · {group.studentIds.length}</SelectItem>) : <SelectEmpty text={selectedTeacher ? labels.noGroups : labels.selectTeacher} />}
+          </ContentSelect>
         ) : (
-          <label className="font-body text-sm font-700 text-purple-600">{labels.student}
-            <Select value={studentId || undefined} onValueChange={setStudentId}>
-              <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.student} /></SelectTrigger>
-              <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{teacherStudents.length ? teacherStudents.map(student => <SelectItem key={student.id} value={student.id}>{student.name}</SelectItem>) : <SelectEmpty text={selectedTeacher ? labels.noStudents : labels.selectTeacher} />}</SelectContent>
-            </Select>
-          </label>
+          <ContentSelect key="student" label={labels.student} value={studentId} onChange={setStudentId}>
+            {teacherStudents.length ? teacherStudents.map(student => <SelectItem key={student.id} value={student.id}>{student.name}</SelectItem>) : <SelectEmpty text={selectedTeacher ? labels.noStudents : labels.selectTeacher} />}
+          </ContentSelect>
         )}
-        <label className="font-body text-sm font-700 text-purple-600">{labels.topic}<input value={title} onChange={e => setTitle(e.target.value)} placeholder="Family, Colors, Unit 1..." className="input-magic mt-2" /></label>
-        <div className="font-body text-sm font-700 text-purple-600">
-          {lang === 'en' ? 'Material type' : lang === 'ua' ? 'Тип матеріалу' : 'Тип материала'}
-          <div className="mt-2 grid grid-cols-2 rounded-2xl bg-white/70 p-1">
-            <button
-              type="button"
-              onClick={() => setMaterialMode('file_link')}
-              className={`rounded-xl px-3 py-2 text-xs font-900 transition ${materialMode === 'file_link' ? 'bg-white text-purple-700 shadow-sm' : 'text-purple-400 hover:bg-pink-50'}`}
-            >
-              {lang === 'en' ? 'File / link' : lang === 'ua' ? 'Файл / посилання' : 'Файл / ссылка'}
-            </button>
-            <button
-              type="button"
-              onClick={() => { setMaterialMode('interactive'); setLink(''); }}
-              className={`rounded-xl px-3 py-2 text-xs font-900 transition ${materialMode === 'interactive' ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow' : 'text-purple-400 hover:bg-pink-50'}`}
-            >
-              {lang === 'en' ? 'Interactive' : lang === 'ua' ? 'Інтерактив' : 'Интерактив'}
-            </button>
+        <label className="admin-content__field">
+          <span className="admin-content__field-label">{labels.topic}</span>
+          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Family, Colors, Unit 1…" className="admin-content__input" />
+        </label>
+        <div className="admin-content__field">
+          <span className="admin-content__field-label">{copy.materialType}</span>
+          <div className="student-schedule-tabs" role="group" aria-label={copy.materialType}>
+            <button type="button" aria-pressed={materialMode === 'file_link'} disabled={saving} onClick={() => setMaterialMode('file_link')}>{copy.fileLink}</button>
+            <button type="button" aria-pressed={materialMode === 'interactive'} disabled={saving}
+              onClick={() => { setMaterialMode('interactive'); setLink(''); setFile(null); }}>{copy.interactive}</button>
           </div>
         </div>
         {materialMode === 'file_link' ? (
-          <label className="font-body text-sm font-700 text-purple-600">Material link<input value={link} onChange={e => setLink(e.target.value)} placeholder="https://..." className="input-magic mt-2" /></label>
+          <div className="admin-content__field">
+            <label className="admin-content__field">
+              <span className="admin-content__field-label">{copy.link}</span>
+              <input type="url" value={file ? '' : link} onChange={e => setLink(e.target.value)} disabled={saving || !!file}
+                placeholder={file ? copy.linkWithoutFile : 'https://…'} className="admin-content__input" />
+            </label>
+            <div className="admin-content__planner-attachment">
+              <FileBtn id="planner-material-file" label={t(lang, 'admin_attach_btn')} onFile={setFile} disabled={saving} />
+              {file && (
+                <div className="admin-content__attachment">
+                  <span>{file.name}</span>
+                  <button type="button" onClick={() => setFile(null)} disabled={saving} aria-label={copy.removeFile}>
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         ) : (
-          <div className="grid gap-3 lg:col-span-2 lg:grid-cols-3">
-            <label className="font-body text-sm font-700 text-purple-600">Workbook
-              <Select value={workbookId || undefined} onValueChange={value => { setWorkbookId(value); setUnitId(''); setInteractiveLessonId(''); }}>
-                <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder="Workbook" /></SelectTrigger>
-                <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{workbooks.length ? workbooks.map(workbook => <SelectItem key={workbook.id} value={workbook.id}>{workbook.title}</SelectItem>) : <SelectEmpty text={labels.noWorkbooks} />}</SelectContent>
-              </Select>
-            </label>
-            <label className="font-body text-sm font-700 text-purple-600">{labels.unit}
-              <Select value={unitId || undefined} onValueChange={value => { setUnitId(value); setInteractiveLessonId(''); }}>
-                <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.unit} /></SelectTrigger>
-                <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{units.length ? units.map(unit => <SelectItem key={unit.id} value={unit.id}>{unit.unit_number}. {unit.title}</SelectItem>) : <SelectEmpty text={workbookId ? labels.noUnits : 'Workbook'} />}</SelectContent>
-              </Select>
-            </label>
-            <label className="font-body text-sm font-700 text-purple-600">{labels.lesson}
-              <Select value={interactiveLessonId || undefined} onValueChange={setInteractiveLessonId}>
-                <SelectTrigger className="input-magic mt-2 h-auto"><SelectValue placeholder={labels.lesson} /></SelectTrigger>
-                <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">{lessons.length ? lessons.map(lesson => <SelectItem key={lesson.id} value={lesson.id}>{lesson.lesson_number}. {lesson.title} · {lesson.type}</SelectItem>) : <SelectEmpty text={unitId ? labels.noLessons : labels.unit} />}</SelectContent>
-              </Select>
-            </label>
+          <div className="admin-content__fields admin-content__fields--interactive">
+            <ContentSelect label={copy.workbook} value={workbookId} onChange={value => {
+              setWorkbookId(value);
+              setUnits([]);
+              setUnitId('');
+              setLessons([]);
+              setInteractiveLessonId('');
+            }}>
+              {workbooks.length ? workbooks.map(workbook => <SelectItem key={workbook.id} value={workbook.id}>{workbook.title}</SelectItem>) : <SelectEmpty text={labels.noWorkbooks} />}
+            </ContentSelect>
+            <ContentSelect label={copy.unit} value={unitId} onChange={value => { setUnitId(value); setLessons([]); setInteractiveLessonId(''); }}>
+              {units.length ? units.map(unit => <SelectItem key={unit.id} value={unit.id}>{unit.unit_number}. {unit.title}</SelectItem>) : <SelectEmpty text={workbookId ? labels.noUnits : copy.workbook} />}
+            </ContentSelect>
+            <ContentSelect label={copy.lesson} value={interactiveLessonId} onChange={setInteractiveLessonId}>
+              {lessons.length ? lessons.map(lesson => <SelectItem key={lesson.id} value={lesson.id}>{lesson.lesson_number}. {lesson.title} · {lesson.type}</SelectItem>) : <SelectEmpty text={unitId ? labels.noLessons : copy.unit} />}
+            </ContentSelect>
           </div>
         )}
       </div>
-      <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {blockOptions.map(block => {
-          const checked = blocks.includes(block.id);
-          return (
-            <button key={block.id} type="button" onClick={() => toggleBlock(block.id)}
-              className={`rounded-2xl border px-3 py-3 text-left font-body text-sm font-800 transition hover:-translate-y-0.5 ${checked ? 'border-pink-200 bg-gradient-to-r from-pink-100 to-purple-100 text-purple-700 shadow-md' : 'border-purple-100 bg-white/70 text-purple-400'}`}>
-              <span className="mr-2">{block.emoji}</span>{block.label}
+      <fieldset className="admin-content__block-picker">
+        <legend>{copy.blockChoices}</legend>
+        <div className="admin-content__choices">
+          {blockOptions.map(({ id }) => (
+            <button key={id} type="button" aria-pressed={blocks.includes(id)} onClick={() => toggleBlock(id)} className="admin-content__choice">
+              <span>{copy[id]}</span><Check size={15} aria-hidden="true" />
             </button>
-          );
-        })}
-      </div>
-      <button onClick={handleSave} disabled={saving} className="btn-magic mt-5 px-6 py-3 text-white font-display font-bold disabled:opacity-60">{saving ? '...' : (lang === 'en' ? 'Assign blocks' : lang === 'ua' ? 'Призначити блоки' : 'Назначить блоки')}</button>
-    </div>
-  );
-}
-
-function SchoolStudentCenter({ lang, users }: { lang: Lang; users: User[] }) {
-  const labels = teacherFlowText[lang] || teacherFlowText.ru;
-  const navigate = useNavigate();
-  const [teachers, setTeachers] = useState<TeacherDirectoryItem[]>([]);
-  const [groups, setGroups] = useState<StudentGroup[]>([]);
-  const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState(users[0]?.id || '');
-  const [content, setContent] = useState<ContentItem[]>([]);
-  const [schedule, setSchedule] = useState<ScheduleSlot[]>([]);
-
-  useEffect(() => { listTeacherDirectory(users).then(data => { setTeachers(data.teachers); setGroups(data.groups); }).catch(console.error); }, [users]);
-  useEffect(() => { if (!selectedId && users[0]?.id) setSelectedId(users[0].id); }, [selectedId, users]);
-  useEffect(() => { if (selectedId) Promise.all([loadStudentContent(selectedId), loadStudentSchedule(selectedId)]).then(([c, s]) => { setContent(c); setSchedule(s); }); }, [selectedId]);
-
-  const filtered = users.filter(user => `${user.name} ${user.email}`.toLowerCase().includes(query.toLowerCase()));
-  const selected = users.find(user => user.id === selectedId) || filtered[0] || null;
-  const group = selected ? findStudentGroup(groups, selected.id) : null;
-  const teacher = selected ? teachers.find(item => item.assignedStudentIds.includes(selected.id) || (group && item.assignedGroupIds.includes(group.id))) : null;
-  const homework = content.filter(item => item.type === 'homework');
-  const sortedSchedule = [...schedule].sort((a, b) => scheduleSlotTimeValue(a) - scheduleSlotTimeValue(b));
-  const activeSchedule = sortedSchedule.filter(isActiveScheduleSlot);
-  const completedSchedule = sortedSchedule.filter(item => item.isConducted || item.status === 'completed');
-  const completedLessons = completedSchedule.length;
-  const plannedLessons = activeSchedule.length;
-  const attendance = schedule.length ? Math.round((completedLessons / schedule.length) * 100) : 0;
-  const homeworkGrades = homework.map(item => item.starRating || 0).filter(Boolean);
-  const lessonGrades = content.filter(item => item.type === 'lesson').map(item => item.starRating || 0).filter(Boolean);
-  const homeworkRating = homeworkGrades.length ? (homeworkGrades.reduce((sum, item) => sum + item, 0) / homeworkGrades.length).toFixed(1) : labels.noData;
-  const lessonRating = lessonGrades.length ? (lessonGrades.reduce((sum, item) => sum + item, 0) / lessonGrades.length).toFixed(1) : labels.noData;
-  const homeworkCompletion = homework.length ? Math.round((homeworkGrades.length / homework.length) * 100) : 0;
-  const nextLesson = activeSchedule[0];
-  const lastLesson = [...completedSchedule].reverse()[0];
-  const card = (label: string, value: string | number) => <div className="rounded-2xl border border-purple-100 bg-white/70 p-4 shadow-sm transition hover:-translate-y-1 hover:shadow-lg"><div className="font-body text-xs font-800 uppercase tracking-wider text-purple-300">{label}</div><div className="mt-2 font-display text-2xl font-black text-purple-700">{value}</div></div>;
-
-  return (
-    <motion.div key="student-center" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="space-y-6">
-      <div className="glass rounded-3xl p-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div><div className="font-body text-xs font-800 uppercase tracking-wider text-pink-400">School Student Center</div><h2 className="font-display font-black text-3xl text-purple-700">{labels.studentsCenter}</h2><p className="font-body text-sm text-purple-400">{labels.studentsCenterHint}</p></div>
-          <div className="relative w-full md:max-w-md"><Search className="pointer-events-none absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-purple-300" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={labels.search} className="input-magic" style={{ paddingLeft: 56 }} /></div>
+          ))}
         </div>
+      </fieldset>
+      <div className="admin-content__actions">
+        <button type="button" onClick={handleSave}
+          disabled={saving || disabled || !teacherId || !selectedStudentIds.length || !blocks.length || (materialMode === 'interactive' && !interactiveLessonId)}
+          className="admin-content__button admin-content__button--primary">
+          {saving && <Loader2 className="animate-spin" size={15} aria-hidden="true" />}{copy.assign}
+        </button>
       </div>
-      <div className="grid gap-6 lg:grid-cols-[0.34fr_0.66fr]">
-        <aside className="glass rounded-3xl p-5"><h3 className="mb-4 font-display font-bold text-purple-700">{labels.allStudents}</h3><div className="max-h-[620px] space-y-2 overflow-y-auto pr-1">
-          {filtered.map(student => <button key={student.id} onClick={() => setSelectedId(student.id)} className={`flex w-full items-center gap-3 rounded-2xl border px-3 py-3 text-left transition hover:-translate-y-0.5 ${selected?.id === student.id ? 'border-pink-200 bg-pink-50 text-purple-700 shadow-md' : 'border-purple-100 bg-white/60 text-purple-500 hover:bg-white'}`}><UserAvatar user={student} /><span className="min-w-0 flex-1"><span className="block truncate font-body font-800">{student.name}</span><span className="block truncate font-body text-xs text-purple-300">{student.email}</span></span></button>)}
-        </div></aside>
-        {selected && <div className="space-y-6">
-          <section className="glass overflow-hidden rounded-3xl">
-            <div className="flex flex-col gap-5 border-b border-purple-100 bg-white/35 p-6 md:flex-row md:items-center md:justify-between">
-              <div className="flex items-center gap-4"><UserAvatar user={selected} size="lg" /><div><div className="font-body text-xs font-800 uppercase tracking-wider text-pink-400">{labels.basic}</div><h2 className="font-display font-black text-3xl text-purple-700">{selected.name}</h2><p className="font-body text-sm text-purple-400">{selected.email} · {group?.name || labels.noData}</p></div></div>
-              <button onClick={() => navigate(`/analytics/${selected.id}`)} className="btn-magic inline-flex items-center justify-center gap-2 px-5 py-3 text-white font-display font-bold"><BarChart3 className="h-4 w-4" />{labels.openAnalytics}</button>
-            </div>
-            <div className="grid gap-3 p-6 md:grid-cols-3">{card(labels.group, group?.name || labels.noData)}{card(labels.teacher, teacherName(teacher) || labels.noData)}{card('Status', selected.accessStatus || labels.noData)}{card('Unit', group?.currentUnit || labels.noData)}{card('Lesson', group?.currentLesson || nextLesson?.topic || labels.noData)}{card('Next', nextLesson ? `${nextLesson.day} · ${nextLesson.time}` : labels.noData)}</div>
-          </section>
-          <section className="grid gap-4 md:grid-cols-4">{card(labels.attendance, `${attendance}%`)}{card(labels.completedLessons, completedLessons)}{card(labels.plannedLessons, plannedLessons)}{card(labels.homeworkRating, homeworkRating)}</section>
-          <section className="grid gap-6 xl:grid-cols-3">
-            <div className="glass rounded-3xl p-6"><h3 className="font-display font-bold text-xl text-purple-700">{labels.attendance}</h3><div className="mt-5 h-3 rounded-full bg-purple-100"><div className="h-full rounded-full bg-gradient-to-r from-green-300 to-teal-300" style={{ width: `${attendance}%` }} /></div><div className="mt-4 font-display text-3xl font-black text-green-600">{attendance}%</div></div>
-            <div className="glass rounded-3xl p-6"><h3 className="font-display font-bold text-xl text-purple-700">Homework</h3><div className="mt-5 h-3 rounded-full bg-purple-100"><div className="h-full rounded-full bg-gradient-to-r from-pink-300 to-purple-300" style={{ width: `${homeworkCompletion}%` }} /></div><div className="mt-4 font-display text-3xl font-black text-pink-500">{homeworkCompletion}%</div></div>
-            <div className="glass rounded-3xl p-6"><h3 className="font-display font-bold text-xl text-purple-700">Activity</h3><div className="mt-5 flex h-28 items-end gap-2 rounded-2xl bg-white/60 p-3">{schedule.slice(-7).map((item, index) => <div key={`${item.id}-${index}`} className={`flex-1 rounded-t-xl ${item.isConducted ? 'bg-gradient-to-t from-green-300 to-teal-200' : 'bg-gradient-to-t from-pink-200 to-purple-200'}`} style={{ height: `${item.isConducted ? 88 : 42}%` }} />)}{schedule.length === 0 && <div className="m-auto font-body text-sm text-purple-300">{labels.empty}</div>}</div></div>
-          </section>
-          <section className="grid gap-6 xl:grid-cols-2">
-            <div className="glass rounded-3xl p-6"><h3 className="mb-4 font-display font-bold text-xl text-purple-700">{labels.calendar}</h3><div className="space-y-2">{activeSchedule.map(slot => <div key={slot.id} className="rounded-2xl bg-white/70 p-4 font-body text-sm text-purple-500"><div className="font-800 text-purple-700">{slot.topic || labels.noData}</div><div>{slot.day} · {slot.time} · {labels.plannedLessons}</div><div className="text-xs text-purple-300">{labels.group}: {group?.name || labels.noData} · {labels.teacher}: {teacherName(teacher) || labels.noData}</div></div>)}{activeSchedule.length === 0 && <div className="rounded-2xl bg-white/60 p-4 text-purple-300">{labels.empty}</div>}</div></div>
-            <div className="glass rounded-3xl p-6"><h3 className="mb-4 font-display font-bold text-xl text-purple-700">{labels.learning}</h3><div className="grid gap-3 sm:grid-cols-2">{card(labels.lessonRating, lessonRating)}{card('Unit Checkpoints', content.filter(item => item.type === 'checkpoint').length)}{card('Last lesson', lastLesson ? `${lastLesson.day} · ${lastLesson.time}` : labels.noData)}{card(labels.tariff, selected.paymentStatus || labels.noData)}</div></div>
-          </section>
-        </div>}
-      </div>
-    </motion.div>
-  );
-}
-
-function AdminTeacherReports({ lang, users }: { lang: Lang; users: User[] }) {
-  const labels = teacherFlowText[lang] || teacherFlowText.ru;
-  const [teachers, setTeachers] = useState<TeacherDirectoryItem[]>([]);
-  const [groups, setGroups] = useState<StudentGroup[]>([]);
-  const [teacherFilter, setTeacherFilter] = useState('all');
-  const [groupFilter, setGroupFilter] = useState('all');
-  const [studentFilter, setStudentFilter] = useState('all');
-  const [notes, setNotes] = useState<any[]>([]);
-  const [results, setResults] = useState<any[]>([]);
-  const [readIds, setReadIds] = useState<string[]>(() => JSON.parse(localStorage.getItem('admin:teacher-notes-read') || '[]'));
-
-  useEffect(() => {
-    listTeacherDirectory(users).then(async directory => {
-      setTeachers(directory.teachers);
-      setGroups(directory.groups);
-      const [{ data: noteRows }, { data: resultRows }] = await Promise.all([
-        (supabase as any).from('teacher_student_notes').select('id,teacher_id,student_id,author_id,text,target_type,target_id,note_type,attachment_label,pinned,visible_to_admin,created_at,updated_at').eq('visible_to_admin', true).order('created_at', { ascending: false }).limit(QUERY_LIMITS.adminList),
-        (supabase as any).from('lesson_results').select('id,lesson_id,teacher_id,summary,teacher_comment,homework_brief,carry_over_to_next_lesson,admin_note,created_at,updated_at,schedules(id,user_id,group_id,topic,scheduled_date,day,time)').order('created_at', { ascending: false }).limit(QUERY_LIMITS.adminList),
-      ]);
-      const lessonIds = ((resultRows as any[]) || []).map(row => row.lesson_id).filter(Boolean);
-      const [{ data: attendanceRows }, { data: gradeRows }] = lessonIds.length
-        ? await Promise.all([
-            (supabase as any).from('lesson_attendance').select('id,lesson_id,student_id,teacher_id,status,note,created_at,updated_at').in('lesson_id', lessonIds).limit(QUERY_LIMITS.adminList),
-            (supabase as any).from('grades').select('id,lesson_id,user_id,score,category,comment,created_at').in('lesson_id', lessonIds).limit(QUERY_LIMITS.adminList),
-          ])
-        : [{ data: [] }, { data: [] }];
-      setNotes(noteRows || []);
-      setResults(((resultRows as any[]) || []).map(result => ({
-        ...result,
-        attendance_rows: ((attendanceRows as any[]) || []).filter(row => row.lesson_id === result.lesson_id),
-        grade_rows: ((gradeRows as any[]) || []).filter(row => row.lesson_id === result.lesson_id),
-      })));
-    }).catch(console.error);
-  }, [users]);
-
-  const markRead = (id: string) => {
-    const next = Array.from(new Set([...readIds, id]));
-    setReadIds(next);
-    localStorage.setItem('admin:teacher-notes-read', JSON.stringify(next));
-  };
-  const noteMatches = (note: any) => (teacherFilter === 'all' || note.teacher_id === teacherFilter) && (studentFilter === 'all' || note.student_id === studentFilter) && (groupFilter === 'all' || (note.target_type === 'group' && note.target_id === groupFilter));
-  const resultMatches = (result: any) => {
-    const schedule = result.schedules || {};
-    return (teacherFilter === 'all' || result.teacher_id === teacherFilter) && (studentFilter === 'all' || schedule.user_id === studentFilter) && (groupFilter === 'all' || schedule.group_id === groupFilter);
-  };
-
-  return (
-    <motion.div key="teacher-reports" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="space-y-6">
-      <div className="glass rounded-3xl p-6"><h2 className="font-display font-black text-3xl text-purple-700">{labels.reports}</h2><div className="mt-5 grid gap-3 md:grid-cols-3">
-        <Select value={teacherFilter} onValueChange={setTeacherFilter}><SelectTrigger className="input-magic h-auto"><SelectValue /></SelectTrigger><SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95"><SelectItem value="all">{labels.teacher}: all</SelectItem>{teachers.map(teacher => <SelectItem key={teacher.id} value={teacher.id}>{teacherName(teacher)}</SelectItem>)}</SelectContent></Select>
-        <Select value={groupFilter} onValueChange={setGroupFilter}><SelectTrigger className="input-magic h-auto"><SelectValue /></SelectTrigger><SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95"><SelectItem value="all">{labels.group}: all</SelectItem>{groups.map(group => <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>)}</SelectContent></Select>
-        <Select value={studentFilter} onValueChange={setStudentFilter}><SelectTrigger className="input-magic h-auto"><SelectValue /></SelectTrigger><SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95"><SelectItem value="all">{labels.student}: all</SelectItem>{users.map(user => <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>)}</SelectContent></Select>
-      </div></div>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="glass rounded-3xl p-6"><h3 className="mb-4 font-display font-bold text-xl text-purple-700">{labels.notes}</h3><div className="space-y-3">
-          {notes.filter(noteMatches).map(note => { const teacher = teachers.find(item => item.id === note.teacher_id); const student = users.find(item => item.id === note.student_id); const isRead = readIds.includes(note.id); return <div key={note.id} className={`rounded-2xl border p-4 ${isRead ? 'border-green-100 bg-green-50/60' : 'border-pink-100 bg-white/70'}`}><div className="font-body text-xs text-purple-300">{teacherName(teacher)} · {student?.name || note.target_type} · {new Date(note.created_at).toLocaleDateString()}</div><p className="mt-2 font-body text-sm text-purple-600">{note.text}</p><button onClick={() => markRead(note.id)} className="mt-3 rounded-xl bg-purple-100 px-3 py-1.5 font-body text-xs font-800 text-purple-600">{isRead ? labels.read : labels.markRead}</button></div>; })}
-          {notes.filter(noteMatches).length === 0 && <div className="rounded-2xl bg-white/60 p-5 font-body text-purple-300">{labels.empty}</div>}
-        </div></section>
-        <section className="glass rounded-3xl p-6"><h3 className="mb-4 font-display font-bold text-xl text-purple-700">{labels.results}</h3><div className="space-y-3">
-          {results.filter(resultMatches).map(result => { const schedule = result.schedules || {}; const teacher = teachers.find(item => item.id === result.teacher_id); const group = groups.find(item => item.id === schedule.group_id); const student = users.find(item => item.id === schedule.user_id); return <div key={result.id} className="rounded-2xl border border-purple-100 bg-white/70 p-4"><div className="font-display font-bold text-purple-700">{schedule.topic || labels.noData}</div><div className="font-body text-xs text-purple-300">{group?.name || student?.name || labels.noData} · {teacherName(teacher)} · {schedule.scheduled_date || schedule.day} {schedule.time}</div><div className="mt-3 grid gap-2 font-body text-sm text-purple-500"><div><span className="font-800 text-purple-700">Результат:</span> {result.summary || labels.noData}</div><div><span className="font-800 text-purple-700">Комментарий:</span> {result.teacher_comment || labels.noData}</div><div><span className="font-800 text-purple-700">Домашнее задание:</span> {result.homework_brief || labels.noData}</div><div><span className="font-800 text-purple-700">Перенести дальше:</span> {result.carry_over_to_next_lesson || labels.noData}</div><div><span className="font-800 text-purple-700">Для администратора:</span> {result.admin_note || labels.noData}</div></div><div className="mt-3 flex flex-wrap gap-2">{(result.attendance_rows || []).map((row: any) => <span key={row.id} className="rounded-full bg-blue-50 px-3 py-1 font-body text-xs font-800 text-blue-600">{users.find(user => user.id === row.student_id)?.name || labels.student}: {row.status}</span>)}{(result.grade_rows || []).map((row: any) => <span key={row.id} className="rounded-full bg-amber-50 px-3 py-1 font-body text-xs font-800 text-amber-700">{users.find(user => user.id === row.user_id)?.name || labels.student}: {row.score}/5</span>)}</div></div>; })}
-          {results.filter(resultMatches).length === 0 && <div className="rounded-2xl bg-white/60 p-5 font-body text-purple-300">{labels.empty}</div>}
-        </div></section>
-      </div>
-    </motion.div>
+    </section>
   );
 }
 
@@ -1214,8 +1107,20 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'active' | 'pending'>('all');
-  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
-  const [activeSection, setActiveSection] = useState<Section>('students');
+  const [toast, setToast] = useState<{ msg: ReactNode; type: 'success' | 'error' } | null>(null);
+  const location = useLocation();
+  const [activeSection, setActiveSection] = useState<Section>(() => location.state?.section === 'studentCenter' ? 'studentCenter' : 'students');
+  const sectionNavRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const nav = sectionNavRef.current;
+    const selected = nav?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+    if (!nav || !selected) return;
+    const navBounds = nav.getBoundingClientRect();
+    const selectedBounds = selected.getBoundingClientRect();
+    if (selectedBounds.left < navBounds.left) nav.scrollLeft -= navBounds.left - selectedBounds.left;
+    else if (selectedBounds.right > navBounds.right) nav.scrollLeft += selectedBounds.right - navBounds.right;
+  }, [activeSection, lang]);
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [profileTarget, setProfileTarget] = useState<User | null>(null);
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
@@ -1231,6 +1136,10 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
   const [subscriptionFailures, setSubscriptionFailures] = useState<StripePaymentFailureRow[]>([]);
   const [subscriptionRefunds, setSubscriptionRefunds] = useState<StripeRefundRow[]>([]);
   const [selectedSubscriptionUserId, setSelectedSubscriptionUserId] = useState<string | null>(null);
+  const subscriptionHistoryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selectedSubscriptionUserId) subscriptionHistoryRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [selectedSubscriptionUserId]);
   const [adjustmentTarget, setAdjustmentTarget] = useState<User | null>(null);
   const [adjustmentLessons, setAdjustmentLessons] = useState('');
   const [adjustmentReason, setAdjustmentReason] = useState('');
@@ -1241,14 +1150,19 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
   const [refundReason, setRefundReason] = useState('');
   const [refundSaving, setRefundSaving] = useState(false);
 
-  // Schedule
-  const [schedUserId, setSchedUserId] = useState('');
-  const [slots, setSlots] = useState<ScheduleSlot[]>([]);
-  const [slotDeleteTarget, setSlotDeleteTarget] = useState<ScheduleSlot | null>(null);
-  const [slotDeleteSaving, setSlotDeleteSaving] = useState(false);
+  const [scheduleRevision, setScheduleRevision] = useState(0);
+  const markScheduleChanged = useCallback(() => setScheduleRevision(value => value + 1), []);
 
   // Content
+  const contentCopy = adminContentCopy[lang];
   const [contentUserId, setContentUserId] = useState('');
+  const contentUserRef = useRef('');
+  const studentContentRef = useRef<HTMLDivElement>(null);
+  const contentSelectRef = useRef<HTMLButtonElement>(null);
+  const [contentLoading, setContentLoading] = useState(false);
+  const [contentLoadFailed, setContentLoadFailed] = useState(false);
+  const [contentReload, setContentReload] = useState(0);
+  const [accessSavingId, setAccessSavingId] = useState<string | null>(null);
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
   const [listeningAudioBusyId, setListeningAudioBusyId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1266,36 +1180,33 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
   const [contentTargetMode, setContentTargetMode] = useState<ContentTargetMode>('current');
   const [contentSelectedIds, setContentSelectedIds] = useState<string[]>([]);
   const [contentSaving, setContentSaving] = useState(false);
-  const [confirmDeleteItem, setConfirmDeleteItem] = useState<string | null>(null);
-  const [confirmDeleteModule, setConfirmDeleteModule] = useState<string | null>(null);
-  const showToast = useCallback((msg: string, type: 'success'|'error' = 'success') => {
-    setToast({ msg, type });
+  const [contentDelete, setContentDelete] = useState<{ type: 'item' | 'module'; id: string; title: string } | null>(null);
+  const contentBusy = contentSaving || accessSavingId !== null || listeningAudioBusyId !== null;
+  const showToast = useCallback((msg: ReactNode, type: 'success'|'error' = 'success') => {
+    const content = typeof msg === 'string' && msg.startsWith('✅') ? (
+      <span className="flex items-center gap-1.5 leading-5">
+        <Check className="h-5 w-5 shrink-0 translate-y-px text-white" strokeWidth={3} aria-hidden="true" />
+        <span className="block">{msg.replace(/^✅\s*/, '')}</span>
+      </span>
+    ) : msg;
+    setToast({ msg: content, type });
     setTimeout(() => setToast(null), type === 'error' ? 5200 : 3000);
   }, []);
 
-  const handleDeleteItem = async (itemId: string) => {
-    if (confirmDeleteItem !== itemId) {
-      setConfirmDeleteItem(itemId);
-      setTimeout(() => setConfirmDeleteItem(c => c === itemId ? null : c), 3000);
-      return;
+  const handleDeleteContent = async () => {
+    if (!contentDelete || contentBusy) return;
+    setContentSaving(true);
+    try {
+      if (contentDelete.type === 'item') await deleteContentItem(contentUserId, contentDelete.id);
+      else await deleteModule(contentUserId, contentDelete.id);
+      await refreshCurrentContent();
+      setContentDelete(null);
+      showToast(`✅ ${contentCopy.deleted}`);
+    } catch (error) {
+      showToast(friendlyActionError(error), 'error');
+    } finally {
+      setContentSaving(false);
     }
-    await deleteContentItem(contentUserId, itemId);
-    const fresh = await loadStudentContent(contentUserId);
-    setContentItems(fresh);
-    setConfirmDeleteItem(null);
-    showToast('🗑️ ' + t(lang,'admin_do_delete'));
-  };
-  const handleDeleteModule = async (moduleId: string) => {
-    if (confirmDeleteModule !== moduleId) {
-      setConfirmDeleteModule(moduleId);
-      setTimeout(() => setConfirmDeleteModule(c => c === moduleId ? null : c), 3000);
-      return;
-    }
-    await deleteModule(contentUserId, moduleId);
-    const fresh = await loadStudentContent(contentUserId);
-    setContentItems(fresh);
-    setConfirmDeleteModule(null);
-    showToast('🗑️ ' + t(lang,'admin_do_delete'));
   };
 
   // New module
@@ -1318,8 +1229,30 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
   const [newExtraFile, setNewExtraFile] = useState('');
   const [newExtraFileName, setNewExtraFileName] = useState('');
   const [newExtraLink, setNewExtraLink] = useState('');
+  const [newExtraDueDate, setNewExtraDueDate] = useState('');
   const [newExtraSchedDate, setNewExtraSchedDate] = useState('');
   const [newExtraSchedTime, setNewExtraSchedTime] = useState('');
+
+  const selectContentStudent = (id: string) => {
+    if (id === contentUserRef.current) return;
+    contentUserRef.current = id;
+    setContentUserId(id);
+    setContentItems([]);
+    setContentLoading(!!id);
+    setContentLoadFailed(false);
+    setEditingId(null);
+    setShowNewModule(false);
+    setShowNewExtra(false);
+    setContentTargetMode('current');
+    setContentSelectedIds([]);
+    setContentDelete(null);
+  };
+
+  const openStudentContent = (id: string) => {
+    selectContentStudent(id);
+    contentSelectRef.current?.focus({ preventScroll: true });
+    studentContentRef.current?.scrollIntoView({ block: 'start' });
+  };
 
   const refreshSubscriptionHistory = useCallback(async () => {
     const [paymentsResult, failuresResult, refundsResult] = await Promise.all([
@@ -1352,7 +1285,10 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
   
   useEffect(() => {
     if (!canAccessSubscriptionAdmin(currentUser)) { navigate('/login'); return; }
-    const applyCachedUsers = () => setUsers(getUsers().filter(user => user.role === 'student'));
+    const applyCachedUsers = () => {
+      const people = getUsers();
+      setUsers(people.filter(user => user.role === 'student'));
+    };
     if (getUsers().length) applyCachedUsers();
     else void loadAllUsers().then(applyCachedUsers);
     const unsub = subscribe(applyCachedUsers);
@@ -1365,15 +1301,30 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
       showToast(friendlyActionError(error), 'error');
     });
   }, [activeSection, refreshSubscriptionHistory, showToast]);
-  useEffect(() => { if (schedUserId) loadStudentSchedule(schedUserId).then(setSlots); else setSlots([]); }, [schedUserId]);
-  useEffect(() => { if (contentUserId) loadStudentContent(contentUserId).then(setContentItems); else setContentItems([]); }, [contentUserId]);
+  useEffect(() => {
+    if (!contentUserId) return;
+    let active = true;
+    setContentLoading(true);
+    setContentLoadFailed(false);
+    loadStudentContent(contentUserId)
+      .then(items => {
+        if (active && contentUserRef.current === contentUserId) setContentItems(items);
+      })
+      .catch(() => {
+        if (active && contentUserRef.current === contentUserId) setContentLoadFailed(true);
+      })
+      .finally(() => {
+        if (active && contentUserRef.current === contentUserId) setContentLoading(false);
+      });
+    return () => { active = false; };
+  }, [contentUserId, contentReload]);
 
   const refreshUsersFromServer = async () => {
     const fresh = await loadAllUsers();
     setUsers(fresh.filter(u => u.role === 'student'));
   };
 
-  const runStudentAction = async (uid: string, action: () => Promise<void>, success: string, type: 'success'|'error' = 'success') => {
+  const runStudentAction = async (uid: string, action: () => Promise<void>, success: ReactNode, type: 'success'|'error' = 'success') => {
     setSavingUserId(uid);
     try {
       await action();
@@ -1387,16 +1338,15 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
     }
   };
 
-  const handleGrant = (uid: string, name: string) => runStudentAction(uid, () => grantAccess(uid), `✅ ${name}`);
-  const handleRevoke = (uid: string, name: string) => runStudentAction(uid, () => revokeAccess(uid), `🔒 ${name}`, 'error');
+  const handleGrant = (uid: string, name: string) => runStudentAction(uid, () => grantAccess(uid), <span className="flex items-center gap-2"><Check aria-hidden="true" className="h-5 w-5 shrink-0 text-white" strokeWidth={2.5} />{name}</span>);
+  const handleRevoke = (uid: string, name: string) => runStudentAction(uid, () => revokeAccess(uid), <span className="flex items-center gap-2"><Lock aria-hidden="true" className="h-5 w-5 shrink-0 text-white" strokeWidth={2} />{name}</span>, 'error');
   const doDelete = async () => {
     if (!deleteTarget) return;
     setDeleteSaving(true);
     try {
       await deleteUser(deleteTarget.id);
       await refreshUsersFromServer();
-      if (schedUserId === deleteTarget.id) setSchedUserId('');
-      if (contentUserId === deleteTarget.id) setContentUserId('');
+      if (contentUserRef.current === deleteTarget.id) selectContentStudent('');
       showToast(`🗑️ ${deleteTarget.name}`);
       setDeleteTarget(null);
     } catch (error) {
@@ -1408,53 +1358,22 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
   };
   const handleLogout = async () => { await logout(); navigate('/'); };
 
-  // Schedule
-  const addSlot = () => setSlots(p => [...p, { id: crypto.randomUUID(), day:'Monday', time:'15:00', topic:'', isConducted: false }]);
-  const updateSlot = (id: string, f: keyof ScheduleSlot, v: string | boolean) => setSlots(p => p.map(s => s.id === id ? { ...s, [f]: v } as ScheduleSlot : s));
-  const removeSlot = async () => {
-    if (!slotDeleteTarget) return;
-    setSlotDeleteSaving(true);
-    setSlots(p => p.filter(s => s.id !== slotDeleteTarget.id));
-    try {
-      await deleteScheduleSlot(slotDeleteTarget.id, schedUserId);
-      if (schedUserId) {
-        const fresh = await loadStudentSchedule(schedUserId);
-        setSlots(fresh);
-      }
-      setSlotDeleteTarget(null);
-      showToast(`🗑️ ${t(lang,'admin_remove')}`);
-    } catch (error) {
-      console.error(error);
-      showToast(friendlyActionError(error), 'error');
-      if (schedUserId) loadStudentSchedule(schedUserId).then(setSlots);
-    } finally {
-      setSlotDeleteSaving(false);
-    }
-  };
-  const saveSchedule = async () => {
-    if (!schedUserId) return;
-    await saveStudentSchedule(schedUserId, slots);
-    const fresh = await loadStudentSchedule(schedUserId);
-    setSlots(fresh);
-    showToast(t(lang,'admin_schedule_saved'));
-  };
-  const toggleConducted = async (slot: ScheduleSlot) => {
-    const next = !slot.isConducted;
-    setSlots(p => p.map(s => s.id === slot.id ? { ...s, isConducted: next } : s));
-    try {
-      await setSlotConducted(slot.id, next, schedUserId);
-      await loadStudentSchedule(schedUserId);
-    } catch (e) {
-      console.error(e);
-      setSlots(p => p.map(s => s.id === slot.id ? { ...s, isConducted: !next } : s));
-    }
-  };
-
   // Content
-  const toggleUnlock = async (itemId: string, cur: boolean) => {
-    const updated = contentItems.map(i => i.id === itemId ? { ...i, unlocked: !cur } : i);
-    setContentItems(updated); await saveStudentContent(contentUserId, updated);
-    showToast(cur ? '🔒 Закрыто' : '✅ Открыто!');
+  const toggleUnlock = async (item: ContentItem) => {
+    if (contentBusy) return;
+    const userId = contentUserId;
+    setAccessSavingId(item.id);
+    try {
+      const access = await setStudentContentAccess(userId, item, !item.unlocked);
+      if (contentUserRef.current === userId) {
+        setContentItems(items => items.map(row => row.id === item.id ? { ...row, ...access } : row));
+      }
+      showToast(`✅ ${access.unlocked ? contentCopy.openSaved : contentCopy.closeSaved}`);
+    } catch (error) {
+      showToast(friendlyActionError(error), 'error');
+    } finally {
+      setAccessSavingId(null);
+    }
   };
   const generateListeningAudio = async (item: ContentItem) => {
     setListeningAudioBusyId(item.id);
@@ -1465,7 +1384,7 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
         voice_id: DEFAULT_ELEVENLABS_VOICE_ID,
         model_id: DEFAULT_ELEVENLABS_MODEL_ID,
       });
-      await refreshCurrentContent();
+      await refreshCurrentContent(true);
       showToast(lang === 'en' ? 'Listening audio generated' : lang === 'ua' ? 'Аудіо аудіювання згенеровано' : 'Аудио аудирования сгенерировано');
     } catch (error) {
       showToast(friendlyActionError(error), 'error');
@@ -1477,7 +1396,7 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
     setListeningAudioBusyId(item.id);
     try {
       await deleteListeningTaskAudio(item.id);
-      await refreshCurrentContent();
+      await refreshCurrentContent(true);
       showToast(lang === 'en' ? 'Listening audio deleted' : lang === 'ua' ? 'Аудіо аудіювання видалено' : 'Аудио аудирования удалено');
     } catch (error) {
       showToast(friendlyActionError(error), 'error');
@@ -1533,13 +1452,10 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
     return contentUserId ? [contentUserId] : [];
   };
 
-  const refreshCurrentContent = async () => {
-    if (!contentUserId) {
-      setContentItems([]);
-      return;
-    }
-    const fresh = await loadStudentContent(contentUserId);
-    setContentItems(fresh);
+  const refreshCurrentContent = async (force = false) => {
+    if (!contentUserId) return;
+    const fresh = await loadStudentContent(contentUserId, { force });
+    if (contentUserRef.current === contentUserId) setContentItems(fresh);
   };
 
   const renderContentTargetPicker = (
@@ -1556,16 +1472,16 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
     };
 
     return (
-      <div className="rounded-2xl border border-purple-100 bg-white/80 p-3">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="font-body text-xs font-800 uppercase tracking-wider text-purple-500">{title}</div>
-          <div className="flex flex-wrap gap-1 rounded-2xl bg-purple-50 p-1">
+      <div className="admin-content__targets">
+        <div className="admin-content__field">
+          <div className="admin-content__field-label">{title}</div>
+          <div className="admin-content__segments" role="group" aria-label={title}>
             {(['current', 'all', 'selected'] as ContentTargetMode[]).map(targetMode => (
               <button
                 key={targetMode}
                 type="button"
                 onClick={() => setMode(targetMode)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-body font-800 transition ${mode === targetMode ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow-sm' : 'text-purple-500 hover:bg-white'}`}
+                aria-pressed={mode === targetMode}
               >
                 {contentTargetText[targetMode]}
               </button>
@@ -1574,19 +1490,19 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
         </div>
         {mode === 'selected' && (
           <div className="space-y-2">
-            <div className="font-body text-xs font-600 text-purple-400">{contentTargetText.selectedHint}</div>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="admin-content__quiet">{contentTargetText.selectedHint}</div>
+            <div className="admin-content__target-grid">
               {users.map(user => {
                 const checked = selectedIds.includes(user.id);
                 return (
                   <label
                     key={user.id}
-                    className={`flex cursor-pointer items-center gap-2 rounded-2xl border px-3 py-2 transition ${checked ? 'border-green-200 bg-green-50 text-green-700' : 'border-purple-100 bg-white text-purple-500 hover:border-pink-200 hover:bg-pink-50'}`}
+                    className="admin-content__target-option"
                   >
-                    <input type="checkbox" checked={checked} onChange={() => toggle(user.id)} className="h-4 w-4 accent-pink-400" />
-                    <span className="min-w-0">
-                      <span className="block truncate font-body text-sm font-700">{user.name}</span>
-                      <span className="block truncate font-body text-xs text-purple-300">{user.email}</span>
+                    <input type="checkbox" checked={checked} onChange={() => toggle(user.id)} className="h-4 w-4 shrink-0" />
+                    <span className="admin-content__directory-person">
+                      <strong>{user.name}</strong>
+                      <small>{user.email}</small>
                     </span>
                   </label>
                 );
@@ -1635,10 +1551,7 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
           externalLink: editExternalLink || null,
           starRating: isGradedType ? editStars : targetPrev?.starRating,
         };
-        const updated = targetPrev
-          ? targetContent.map(i => i.id === targetPrev.id ? nextItem : i)
-          : [...targetContent, nextItem];
-        await saveStudentContent(targetId, updated);
+        await saveStudentContent(targetId, [nextItem]);
         if (isGradedType && willBeGraded && !wasGraded) {
           const awardedStars = Math.max(1, Math.min(5, editStars));
           try { await awardStars(targetId, awardedStars); }
@@ -1679,7 +1592,7 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
           { id: crypto.randomUUID(), userId: targetId, moduleId, type:'homework', title:newModTitle.homework ||`Home Task ${num}`, emoji:newModEmoji.homework, fileUrl:newModFile.homework || null, fileDataUrl:newModFile.homework || null, fileName:newModFileName.homework || null, externalLink:newModLink.homework ||null, dueDate:newModDue || null, scheduledDate:newModSchedHW.date || null, scheduledTime:newModSchedHW.time || null, unlocked:false },
           { id: crypto.randomUUID(), userId: targetId, moduleId, type:'practice', title:newModTitle.practice ||`Practice ${num}`,  emoji:newModEmoji.practice, fileUrl:newModFile.practice || null, fileDataUrl:newModFile.practice || null, fileName:newModFileName.practice || null, externalLink:newModLink.practice ||null, scheduledDate:newModSchedPractice.date || null, scheduledTime:newModSchedPractice.time || null, unlocked:false },
         ];
-        await saveStudentContent(targetId, [...baseItems, ...newItems]);
+        await saveStudentContent(targetId, newItems);
       }
 
       await refreshCurrentContent();
@@ -1710,12 +1623,12 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
         const defaultTitle = newExtraType === 'grammar' ? `Grammar ${existingCount}`
           : newExtraType === 'listening' ? `Listening ${existingCount}`
           : `Unit Checkpoint ${existingCount}`;
-        const newItem: ContentItem = { id: crypto.randomUUID(), userId: targetId, moduleId:extraModuleId, type:newExtraType, title:newExtraTitle||defaultTitle, emoji:newExtraEmoji, fileUrl:newExtraFile || null, fileDataUrl:newExtraFile || null, fileName:newExtraFileName || null, externalLink:newExtraLink||null, scheduledDate:newExtraSchedDate || null, scheduledTime:newExtraSchedTime || null, unlocked:false };
-        await saveStudentContent(targetId, [...baseItems, newItem]);
+        const newItem: ContentItem = { id: crypto.randomUUID(), userId: targetId, moduleId:extraModuleId, type:newExtraType, title:newExtraTitle||defaultTitle, emoji:newExtraEmoji, fileUrl:newExtraFile || null, fileDataUrl:newExtraFile || null, fileName:newExtraFileName || null, externalLink:newExtraLink||null, dueDate:newExtraType === 'checkpoint' ? newExtraDueDate || null : null, scheduledDate:newExtraSchedDate || null, scheduledTime:newExtraSchedTime || null, unlocked:false };
+        await saveStudentContent(targetId, [newItem]);
       }
 
       await refreshCurrentContent();
-      setShowNewExtra(false); setNewExtraTitle(''); setNewExtraFile(''); setNewExtraFileName(''); setNewExtraLink(''); setNewExtraSchedDate(''); setNewExtraSchedTime('');
+      setShowNewExtra(false); setNewExtraTitle(''); setNewExtraFile(''); setNewExtraFileName(''); setNewExtraLink(''); setNewExtraDueDate(''); setNewExtraSchedDate(''); setNewExtraSchedTime('');
       const toastKey = newExtraType === 'grammar' ? 'dash_grammar' : newExtraType === 'listening' ? 'dash_listening' : 'dash_checkpoint';
       showToast(`✅ ${t(lang, toastKey)} · ${contentTargetText.savedFor}: ${targetIds.length}`);
     } catch (error) {
@@ -1764,57 +1677,18 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
     return map;
   })();
 
-  // Human-readable module header
-  const getModuleLabel = (moduleId: string): { badge: string; title: string; isExtra: boolean } => {
-    if (moduleId.startsWith('module-')) {
-      const n = moduleId.replace('module-', '');
-      return { badge: n, title: `${t(lang,'admin_module')} ${n}`, isExtra: false };
+  const getModuleLabel = (moduleId: string, items: ContentItem[]) => {
+    if (moduleId.startsWith('module-')) return `${t(lang, 'admin_module')} ${moduleId.slice('module-'.length)}`;
+    for (const type of ['grammar', 'listening', 'checkpoint'] as const) {
+      if (moduleId.startsWith(`${type}-`)) return `${contentCopy[type]} ${moduleSeqMap[moduleId]}`;
     }
-    if (moduleId.startsWith('grammar-')) {
-      const n = moduleSeqMap[moduleId] ?? moduleId.replace('grammar-', '');
-      const label = lang === 'en' ? 'Grammar' : lang === 'ua' ? 'Граматика' : 'Грамматика';
-      return { badge: String(n), title: `${label} ${n}`, isExtra: true };
-    }
-    if (moduleId.startsWith('listening-')) {
-      const n = moduleSeqMap[moduleId] ?? moduleId.replace('listening-', '');
-      const label = lang === 'en' ? 'Listening' : lang === 'ua' ? 'Аудіювання' : 'Аудирование';
-      return { badge: String(n), title: `${label} ${n}`, isExtra: true };
-    }
-    if (moduleId.startsWith('checkpoint-')) {
-      const n = moduleSeqMap[moduleId] ?? moduleId.replace('checkpoint-', '');
-      return { badge: String(n), title: `Unit Checkpoint ${n}`, isExtra: true };
-    }
-    return { badge: '?', title: moduleId, isExtra: false };
+    return items.length === 1 ? contentCopy[items[0].type] : t(lang, 'admin_module');
   };
 
-  const typeLabel = (type: ContentType) =>
-    type === 'lesson' ? `📚 ${t(lang,'admin_lesson')}` :
-    type === 'homework' ? `✏️ ${t(lang,'admin_homework')}` :
-    type === 'practice' ? `🎮 ${t(lang,'admin_practice')}` :
-    type === 'grammar' ? `📝 ${t(lang,'dash_grammar')}` :
-    type === 'checkpoint' ? `🏁 ${t(lang,'dash_checkpoint')}` :
-    `🎧 ${t(lang,'dash_listening')}`;
-
-  const typeBadge = (type: ContentType) =>
-    type === 'lesson' ? 'bg-pink-100 text-pink-600' :
-    type === 'homework' ? 'bg-purple-100 text-purple-600' :
-    type === 'practice' ? 'bg-blue-100 text-blue-600' :
-    type === 'grammar' ? 'bg-yellow-100 text-yellow-600' :
-    type === 'checkpoint' ? 'bg-orange-100 text-orange-600' :
-    'bg-green-100 text-green-600';
-
-  const langs: Lang[] = ['ru','en','ua'];
-  const linkLabel = lang === 'en' ? 'Attach link' : lang === 'ua' ? 'Прикріпити посилання' : 'Прикрепить ссылку';
   const linkPlaceholder = lang === 'en' ? 'https://example.com' : 'https://...';
   const paymentHeader = lang === 'en' ? 'Payment' : lang === 'ua' ? 'Оплата' : 'Оплата';
   const accessHeader = lang === 'en' ? 'Access' : lang === 'ua' ? 'Доступ' : 'Доступ';
   const deleteFailedText = lang === 'en' ? 'Could not delete student' : lang === 'ua' ? 'Не вдалося видалити учня' : 'Не удалось удалить ученика';
-  const accessLabels: Record<AccessStatus, string> = {
-    pending: lang === 'en' ? '🟡 Pending' : lang === 'ua' ? '🟡 Очікує' : '🟡 Ожидает',
-    active: lang === 'en' ? '🟢 Active' : lang === 'ua' ? '🟢 Активний' : '🟢 Активен',
-    suspended: lang === 'en' ? '🟠 Suspended' : lang === 'ua' ? '🟠 Призупинено' : '🟠 Приостановлен',
-    cancelled: lang === 'en' ? '⚫ Cancelled' : lang === 'ua' ? '⚫ Скасовано' : '⚫ Отменён',
-  };
   const paymentLabels: Record<PaymentStatus, string> = {
     unpaid: lang === 'en' ? '🔴 Unpaid' : lang === 'ua' ? '🔴 Не оплачено' : '🔴 Не оплачено',
     pending_review: lang === 'en' ? '🔵 Review' : lang === 'ua' ? '🔵 Перевірка' : '🔵 Проверка',
@@ -1822,33 +1696,6 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
     refunded: lang === 'en' ? '↩️ Refunded' : lang === 'ua' ? '↩️ Повернено' : '↩️ Возврат',
     failed: lang === 'en' ? '⚠️ Payment problem' : lang === 'ua' ? '⚠️ Проблема з оплатою' : '⚠️ Проблема с оплатой',
   };
-  const accessClasses: Record<AccessStatus, string> = {
-    pending: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-    active: 'bg-green-100 text-green-700 border-green-200',
-    suspended: 'bg-orange-100 text-orange-700 border-orange-200',
-    cancelled: 'bg-gray-100 text-gray-500 border-gray-200',
-  };
-  const paymentClasses: Record<PaymentStatus, string> = {
-    unpaid: 'bg-red-100 text-red-500 border-red-200',
-    pending_review: 'bg-blue-100 text-blue-500 border-blue-200',
-    paid: 'bg-green-100 text-green-700 border-green-200',
-    refunded: 'bg-purple-100 text-purple-600 border-purple-200',
-    failed: 'bg-red-100 text-red-700 border-red-200',
-  };
-  const paymentFailedLabel = lang === 'en' ? 'Failed charge' : lang === 'ua' ? 'Невдале списання' : 'Неуспешное списание';
-  const updatePaymentMethodLabel = lang === 'en' ? 'Update payment method' : lang === 'ua' ? 'Оновити спосіб оплати' : 'Обновить способ оплаты';
-  const paidPeriodEndLabel = lang === 'en' ? 'Paid period ends' : lang === 'ua' ? 'Оплачений період до' : 'Оплаченный период до';
-  const hasSubscriptionPaymentProblem = (student: User) => (
-    activeSubscriptionStatus({
-      paymentStatus: student.paymentStatus,
-      subscriptionStatus: student.subscriptionStatus,
-      stripeCustomerId: student.stripeCustomerId,
-      stripeSubscriptionId: student.stripeSubscriptionId,
-      cancelAtPeriodEnd: student.cancelAtPeriodEnd,
-      manualAccessOverride: student.manualAccessOverride,
-      accessStatus: student.accessStatus,
-    }) === 'payment_failed'
-  );
   const subscriptionStatusLabel = (student: User) => {
     return billingStatusLabel(activeSubscriptionStatus({
       paymentStatus: student.paymentStatus,
@@ -1860,41 +1707,6 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
       accessStatus: student.accessStatus,
     }), lang);
   };
-  const formatBillingLine = (student: User) => {
-    const planId = student.planId && student.planId in pricingPlanNameKeys ? student.planId as PricingPlanId : null;
-    const planName = planId ? t(lang, pricingPlanNameKeys[planId]) : student.planId;
-    const formatName = student.lessonFormat === 'individual'
-      ? (lang === 'en' ? 'Individual' : lang === 'ua' ? 'Індивідуально' : 'Индивидуально')
-      : student.lessonFormat === 'group'
-        ? (lang === 'en' ? 'Group' : lang === 'ua' ? 'Група' : 'Группа')
-        : '';
-    const lessons = student.lessonsTotal || student.lessonsRemaining
-      ? `${student.lessonsRemaining ?? 0}/${student.lessonsTotal ?? 0}`
-      : '';
-    const next = student.nextPaymentDate
-      ? new Date(student.nextPaymentDate).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ua' ? 'uk-UA' : 'ru-RU')
-      : '';
-    const billingKind = activeSubscriptionStatus({
-      paymentStatus: student.paymentStatus,
-      subscriptionStatus: student.subscriptionStatus,
-      stripeCustomerId: student.stripeCustomerId,
-      stripeSubscriptionId: student.stripeSubscriptionId,
-      cancelAtPeriodEnd: student.cancelAtPeriodEnd,
-      manualAccessOverride: student.manualAccessOverride,
-      accessStatus: student.accessStatus,
-    });
-    const status = billingKind === 'manual_access' ? '' : billingStatusLabel(billingKind, lang);
-    const periodEnd = (student.cancelAtPeriodEnd || student.subscriptionStatus === 'canceled') && student.currentPeriodEnd
-      ? `${paidPeriodEndLabel}: ${new Date(student.currentPeriodEnd).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ua' ? 'uk-UA' : 'ru-RU')}`
-      : '';
-    return [status, planName, formatName, lessons, periodEnd || next].filter(Boolean).join(' · ');
-  };
-  const formatPaymentFailedLine = (student: User) => (
-    student.paymentFailedAt
-      ? `${paymentFailedLabel}: ${new Date(student.paymentFailedAt).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ua' ? 'uk-UA' : 'ru-RU')}`
-      : ''
-  );
-  const statusPillBase = 'inline-flex min-h-9 min-w-[156px] items-center justify-center rounded-2xl border px-3 py-2 font-body text-xs font-700 shadow-sm';
   const formatDate = (value?: string | null) => value
     ? new Date(value).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ua' ? 'uk-UA' : 'ru-RU')
     : '—';
@@ -1912,13 +1724,6 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
         ? (lang === 'en' ? 'Group' : lang === 'ua' ? 'Group' : 'Group')
         : '—'
   );
-  const formatSubscriptionStatusOption = (status?: string | null) => {
-    if (!status) return '—';
-    if (status === 'active' || status === 'trialing') return lang === 'en' ? 'Active' : lang === 'ua' ? 'Активна' : 'Активна';
-    if (status === 'past_due' || status === 'unpaid' || status === 'incomplete_expired') return paymentLabels.failed;
-    if (status === 'canceled') return lang === 'en' ? 'Canceled' : lang === 'ua' ? 'Скасована' : 'Отменена';
-    return status;
-  };
   const formatMoney = (amount?: number | null, currency?: string | null) => {
     if (amount == null) return '—';
     const units = amount / 100;
@@ -2036,10 +1841,6 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
   const selectedSubscriptionFailures = selectedSubscriptionRow
     ? subscriptionFailures.filter(failure => failure.user_id === selectedSubscriptionRow.user.id)
     : [];
-  const subscriptionPlanOptions = Array.from(new Set(subscriptionRows.map(row => row.planId).filter(Boolean))).sort();
-  const subscriptionFormatOptions = Array.from(new Set(subscriptionRows.map(row => row.lessonFormat).filter(Boolean))).sort();
-  const subscriptionStatusOptions = Array.from(new Set(subscriptionRows.map(row => row.subscriptionStatus).filter(Boolean))).sort();
-  const subscriptionPaymentStatusOptions = Array.from(new Set(subscriptionRows.map(row => row.paymentStatus).filter(Boolean))).sort();
   const setSubscriptionFilter = (key: keyof SubscriptionFilters, value: string) => {
     setSubscriptionFilters(prev => ({ ...prev, [key]: value }));
   };
@@ -2104,15 +1905,15 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
       </AnimatePresence>
 
       <AnimatePresence>
-        {slotDeleteTarget && (
+        {contentDelete && (
           <ConfirmActionModal
-            title={lang === 'en' ? 'Delete schedule slot' : lang === 'ua' ? 'Видалити слот розкладу' : 'Удалить слот расписания'}
-            message={`${slotDeleteTarget.topic || (lang === 'en' ? 'Schedule' : lang === 'ua' ? 'Розклад' : 'Расписание')} · ${slotDeleteTarget.day} ${slotDeleteTarget.time}`}
-            confirmLabel={t(lang, 'admin_remove')}
+            title={contentDelete.type === 'module' ? contentCopy.deleteBlockTitle : contentCopy.deleteMaterialTitle}
+            message={<><strong>{contentDelete.title}</strong><br />{contentDelete.type === 'module' ? contentCopy.deleteBlockWarning : contentCopy.deleteMaterialWarning}</>}
+            confirmLabel={t(lang, 'admin_do_delete')}
             cancelLabel={t(lang, 'admin_cancel')}
-            onConfirm={removeSlot}
-            onCancel={() => setSlotDeleteTarget(null)}
-            busy={slotDeleteSaving}
+            busy={contentSaving}
+            onConfirm={handleDeleteContent}
+            onCancel={() => setContentDelete(null)}
           />
         )}
       </AnimatePresence>
@@ -2124,172 +1925,48 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
             users={users}
             lang={lang}
             onClose={() => setProfileTarget(null)}
-            onCredentialsSaved={(msg) => { showToast(msg); setProfileTarget(null); refreshUsers(); }}
+            avatar={<UserPortrait name={profileTarget.name} avatarId={profileTarget.avatarId} size="inherit" />}
             onOpenAnalytics={() => { const id = profileTarget.id; setProfileTarget(null); navigate(`/analytics/${id}`); }}
           />
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {adjustmentTarget && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4"
-            style={{ background: 'rgba(60,20,100,0.55)', backdropFilter: 'blur(10px)' }}
-            onClick={() => !adjustmentSaving && setAdjustmentTarget(null)}>
-            <motion.div initial={{ scale: 0.9, y: 24 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 24 }}
-              className="glass w-full max-w-lg rounded-3xl p-6 shadow-2xl"
-              onClick={event => event.stopPropagation()}>
-              <div className="mb-5">
-                <div className="font-body text-xs font-800 uppercase tracking-wider text-purple-400">
-                  {lang === 'en' ? 'Lesson adjustment' : lang === 'ua' ? 'Корекція уроків' : 'Корректировка уроков'}
-                </div>
-                <h3 className="mt-1 font-display text-2xl font-black text-purple-700">{adjustmentTarget.name}</h3>
-                <p className="font-body text-sm text-purple-400">
-                  {lang === 'en' ? 'Current balance' : lang === 'ua' ? 'Поточний залишок' : 'Текущий остаток'}: {adjustmentTarget.lessonsRemaining ?? 0}
-                </p>
-              </div>
-              <label className="mb-3 block">
-                <span className="mb-1 block font-body text-xs font-800 text-purple-500">
-                  {lang === 'en' ? 'New lessons remaining' : lang === 'ua' ? 'Новий залишок уроків' : 'Новый остаток уроков'}
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  max={1000}
-                  value={adjustmentLessons}
-                  onChange={event => setAdjustmentLessons(event.target.value)}
-                  className="input-magic w-full"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block font-body text-xs font-800 text-purple-500">
-                  {lang === 'en' ? 'Reason, required' : lang === 'ua' ? 'Причина, обовʼязково' : 'Причина, обязательно'}
-                </span>
-                <textarea
-                  value={adjustmentReason}
-                  onChange={event => setAdjustmentReason(event.target.value)}
-                  className="input-magic min-h-24 w-full resize-none"
-                  placeholder={lang === 'en' ? 'Why is the balance changed?' : lang === 'ua' ? 'Чому змінюється залишок?' : 'Почему меняется остаток?'}
-                />
-              </label>
-              <div className="mt-5 rounded-2xl border border-amber-100 bg-amber-50/70 px-4 py-3 font-body text-xs font-700 text-amber-700">
-                {lang === 'en'
-                  ? 'The change will be saved to the audit log.'
-                  : lang === 'ua'
-                    ? 'Зміна буде записана в audit log.'
-                    : 'Изменение будет записано в audit log.'}
-              </div>
-              <div className="mt-6 flex justify-end gap-3">
-                <button disabled={adjustmentSaving} onClick={() => setAdjustmentTarget(null)} className="btn-outline px-5 py-2.5 font-display text-sm font-bold disabled:opacity-60">
-                  {t(lang, 'admin_cancel')}
-                </button>
-                <button disabled={adjustmentSaving} onClick={saveLessonAdjustment} className="rounded-full bg-gradient-to-r from-pink-400 to-purple-400 px-5 py-2.5 font-display text-sm font-bold text-white shadow-lg disabled:opacity-60">
-                  {adjustmentSaving ? '...' : (lang === 'en' ? 'Confirm' : lang === 'ua' ? 'Підтвердити' : 'Подтвердить')}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {adjustmentTarget && (
+        <LessonAdjustmentModal
+          lang={lang}
+          student={adjustmentTarget}
+          lessons={adjustmentLessons}
+          reason={adjustmentReason}
+          busy={adjustmentSaving}
+          onLessonsChange={setAdjustmentLessons}
+          onReasonChange={setAdjustmentReason}
+          onCancel={() => setAdjustmentTarget(null)}
+          onConfirm={saveLessonAdjustment}
+        />
+      )}
 
-      <AnimatePresence>
-        {refundTarget && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4"
-            style={{ background: 'rgba(60,20,100,0.55)', backdropFilter: 'blur(10px)' }}
-            onClick={() => !refundSaving && setRefundTarget(null)}>
-            <motion.div initial={{ scale: 0.9, y: 24 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 24 }}
-              className="glass w-full max-w-xl rounded-3xl p-6 shadow-2xl"
-              onClick={event => event.stopPropagation()}>
-              {(() => {
-                const summary = refundSummaryForPayment(refundTarget.payment);
-                const planLabel = formatPlanLabel(refundTarget.payment.plan_id);
-                return (
-                  <>
-                    <div className="mb-5">
-                      <div className="font-body text-xs font-800 uppercase tracking-wider text-purple-400">
-                        {lang === 'en' ? 'Stripe refund' : lang === 'ua' ? 'Stripe повернення' : 'Stripe возврат'}
-                      </div>
-                      <h3 className="mt-1 font-display text-2xl font-black text-purple-700">
-                        {lang === 'en' ? 'Issue refund' : lang === 'ua' ? 'Оформити повернення' : 'Оформить возврат'}
-                      </h3>
-                    </div>
-
-                    <div className="grid gap-2 rounded-2xl bg-white/65 p-4 font-body text-sm font-700 text-purple-500">
-                      <div>{lang === 'en' ? 'Student' : lang === 'ua' ? 'Учень' : 'Ученик'}: <span className="font-900 text-purple-700">{refundTarget.student.name}</span></div>
-                      <div>{lang === 'en' ? 'Plan' : lang === 'ua' ? 'Тариф' : 'Тариф'}: <span className="font-900 text-purple-700">{planLabel}</span></div>
-                      <div>{lang === 'en' ? 'Payment amount' : lang === 'ua' ? 'Сума платежу' : 'Сумма платежа'}: <span className="font-900 text-purple-700">{formatMoney(refundTarget.payment.amount_total, refundTarget.payment.currency)}</span></div>
-                      <div>{lang === 'en' ? 'Payment date' : lang === 'ua' ? 'Дата платежу' : 'Дата платежа'}: {formatDate(refundTarget.payment.paid_at)}</div>
-                      <div className="break-all">Stripe payment/invoice ID: {refundTarget.payment.stripe_payment_intent_id || refundTarget.payment.stripe_invoice_id || '—'}</div>
-                      <div>{lang === 'en' ? 'Available to refund' : lang === 'ua' ? 'Доступно для повернення' : 'Доступно для возврата'}: <span className="font-900 text-green-700">{formatMoney(summary.availableAmount, refundTarget.payment.currency)}</span></div>
-                    </div>
-
-                    <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                      {(['full', 'partial'] as const).map(type => (
-                        <button
-                          key={type}
-                          type="button"
-                          onClick={() => setRefundType(type)}
-                          className={`rounded-2xl border px-4 py-3 text-left font-body text-sm font-800 transition ${refundType === type ? 'border-purple-200 bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow-lg' : 'border-purple-100 bg-white/70 text-purple-600 hover:bg-pink-50'}`}
-                        >
-                          {type === 'full'
-                            ? (lang === 'en' ? 'Full refund' : lang === 'ua' ? 'Повне повернення' : 'Полный возврат')
-                            : (lang === 'en' ? 'Partial refund' : lang === 'ua' ? 'Часткове повернення' : 'Частичный возврат')}
-                        </button>
-                      ))}
-                    </div>
-
-                    {refundType === 'partial' && (
-                      <label className="mt-4 block">
-                        <span className="mb-1 block font-body text-xs font-800 text-purple-500">
-                          {lang === 'en' ? 'Refund amount' : lang === 'ua' ? 'Сума повернення' : 'Сумма возврата'}
-                        </span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={refundAmount}
-                          onChange={event => setRefundAmount(event.target.value)}
-                          className="input-magic w-full"
-                        />
-                      </label>
-                    )}
-
-                    <label className="mt-4 block">
-                      <span className="mb-1 block font-body text-xs font-800 text-purple-500">
-                        {lang === 'en' ? 'Reason, required' : lang === 'ua' ? 'Причина, обовʼязково' : 'Причина, обязательно'}
-                      </span>
-                      <textarea
-                        value={refundReason}
-                        onChange={event => setRefundReason(event.target.value)}
-                        className="input-magic min-h-24 w-full resize-none"
-                        placeholder={lang === 'en' ? 'Why is this payment refunded?' : lang === 'ua' ? 'Чому оформлюється повернення?' : 'Почему оформляется возврат?'}
-                      />
-                    </label>
-
-                    <div className="mt-5 rounded-2xl border border-amber-100 bg-amber-50/70 px-4 py-3 font-body text-xs font-700 text-amber-700">
-                      {lang === 'en'
-                        ? 'Lessons are not changed automatically. Use lesson adjustment after the refund if needed.'
-                        : lang === 'ua'
-                          ? 'Уроки не змінюються автоматично. За потреби використайте ручну корекцію після повернення.'
-                          : 'Уроки не меняются автоматически. При необходимости используйте ручную корректировку после возврата.'}
-                    </div>
-
-                    <div className="mt-6 flex justify-end gap-3">
-                      <button disabled={refundSaving} onClick={() => setRefundTarget(null)} className="btn-outline px-5 py-2.5 font-display text-sm font-bold disabled:opacity-60">
-                        {t(lang, 'admin_cancel')}
-                      </button>
-                      <button disabled={refundSaving || summary.availableAmount <= 0} onClick={submitRefund} className="rounded-full bg-gradient-to-r from-red-400 to-pink-400 px-5 py-2.5 font-display text-sm font-bold text-white shadow-lg disabled:opacity-60">
-                        {refundSaving ? '...' : (lang === 'en' ? 'Issue refund' : lang === 'ua' ? 'Оформити повернення' : 'Оформить возврат')}
-                      </button>
-                    </div>
-                  </>
-                );
-              })()}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {refundTarget && (
+        <RefundModal
+          lang={lang}
+          studentName={refundTarget.student.name}
+          plan={formatPlanLabel(refundTarget.payment.plan_id)}
+          paymentAmount={formatMoney(refundTarget.payment.amount_total, refundTarget.payment.currency)}
+          paymentDate={formatDate(refundTarget.payment.paid_at)}
+          paymentId={refundTarget.payment.stripe_payment_intent_id || refundTarget.payment.stripe_invoice_id || '—'}
+          availableAmount={refundSummaryForPayment(refundTarget.payment).availableAmount}
+          availableLabel={formatMoney(refundSummaryForPayment(refundTarget.payment).availableAmount, refundTarget.payment.currency)}
+          currency={refundTarget.payment.currency || 'CZK'}
+          refundType={refundType}
+          amount={refundAmount}
+          reason={refundReason}
+          busy={refundSaving}
+          onTypeChange={setRefundType}
+          onAmountChange={setRefundAmount}
+          onReasonChange={setRefundReason}
+          onCancel={() => setRefundTarget(null)}
+          onConfirm={submitRefund}
+        />
+      )}
 
       <AnimatePresence>
         {toast && (
@@ -2300,114 +1977,89 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
         )}
       </AnimatePresence>
 
-      {/* Header */}
-      <div className="sticky top-0 z-40 glass border-b border-purple-100" style={{ boxShadow:'0 4px 20px rgba(150,100,200,0.1)' }}>
-        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2">
-            <span className="text-2xl">📖</span>
-            <span className="font-display font-black text-xl bg-gradient-to-r from-pink-400 to-purple-400 bg-clip-text text-transparent">Vetoschool</span>
-          </Link>
-          <div className="flex items-center gap-3">
-            <ThemeToggle />
-            <div className="flex gap-1 bg-white/60 rounded-full px-1 py-1">
-              {langs.map(l => (
-                <button key={l} onClick={() => handleSetLang(l)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-body font-700 uppercase transition-all ${lang===l?'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow':'text-purple-500 hover:text-purple-700'}`}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <div className="hidden sm:flex items-center gap-2 bg-purple-100 px-3 py-1.5 rounded-full">
-              <span>👑</span>
-              <span className="font-body font-600 text-purple-700 text-sm">Admin</span>
-            </div>
-            <button onClick={handleLogout} className="text-xs text-purple-400 hover:text-pink-500 font-body">{t(lang,'nav_logout')}</button>
-          </div>
-        </div>
-      </div>
+      <DashboardHeader
+        lang={lang}
+        name={currentUser.name || 'Admin'}
+        avatar={<UserPortrait name={currentUser.name || 'Admin'} avatarId={currentUser.avatarId} size={36} />}
+        notifications={<AdminNotifications key={currentUser.id} adminId={currentUser.id} users={users} lang={lang} onOpen={notification => {
+          setActiveSection(notification.target);
+          if (notification.target === 'subscriptions') {
+            setSelectedSubscriptionUserId(notification.studentId || null);
+            setSubscriptionFilters(previous => ({ ...previous, query: '', planId: 'all', lessonFormat: 'all', subscriptionStatus: 'all', paymentStatus: 'all' }));
+          } else {
+            setFilter('pending');
+            setSearch(users.find(user => user.id === notification.studentId)?.email || '');
+          }
+        }} />}
+        onLangChange={handleSetLang}
+        onLogout={handleLogout}
+      />
 
-      <div className="max-w-7xl mx-auto px-4 py-6">
-        {/* Welcome banner */}
-        <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }}
-          className="rounded-3xl p-6 md:p-8 mb-6 text-white relative overflow-hidden"
-          style={{ background:'linear-gradient(135deg,#A87EFF 0%,#FF8DC7 100%)' }}>
-          <div className="absolute inset-0 opacity-10">
-            {[...Array(12)].map((_,i) => <div key={i} className="absolute text-xl" style={{ left:`${(i*8.5)%100}%`, top:`${(i*9.1)%100}%` }}>✨</div>)}
-          </div>
-          <div className="relative z-10">
-            <h1 className="font-display font-black text-2xl md:text-3xl mb-1">{t(lang,'admin_title')}</h1>
-            <p className="font-body text-white/80">{t(lang,'admin_sub')}</p>
-          </div>
-        </motion.div>
-
-        {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 mb-6">
-          {[
-            { label:t(lang,'admin_total'), value:totalStudents, emoji:'👥', color:'from-purple-100 to-violet-100', border:'border-purple-200' },
-            { label:t(lang,'admin_active'), value:activeStudents, emoji:'🟢', color:'from-green-100 to-teal-100', border:'border-green-200' },
-            { label:t(lang,'admin_pending'), value:pendingStudents, emoji:'🟡', color:'from-yellow-100 to-amber-100', border:'border-yellow-200' },
-          ].map((s,i) => (
-            <motion.div key={s.label} initial={{ opacity:0, scale:0.9 }} animate={{ opacity:1, scale:1 }} transition={{ delay:i*0.1 }}
-              className={`bg-gradient-to-br ${s.color} border ${s.border} rounded-3xl p-4 md:p-5 text-center card-hover`}>
-              <div className="text-3xl mb-1">{s.emoji}</div>
-              <div className="font-display font-black text-3xl text-purple-700">{s.value}</div>
-              <div className="font-body text-xs text-purple-500 mt-1">{s.label}</div>
-            </motion.div>
-          ))}
-        </div>
+      <div className="max-w-7xl mx-auto px-4 py-5">
+        <AdminWelcomeBanner lang={lang} totalStudents={totalStudents} activeStudents={activeStudents} pendingStudents={pendingStudents} />
 
         {/* Section tabs */}
-        <div className="flex gap-3 mb-6 flex-wrap">
+        <nav ref={sectionNavRef} aria-label={t(lang, 'admin_title')} className="teacher-section-tabs mb-4 flex scroll-mt-24 gap-2 overflow-x-auto pb-2" style={{ scrollbarWidth: 'none' }}>
           {[
-            { id:'students' as Section, label:t(lang,'admin_students_tab') },
-            { id:'studentCenter' as Section, label:lang === 'en' ? '🏫 Student Center' : lang === 'ua' ? '🏫 Центр учнів' : '🏫 Центр учеников' },
-            { id:'subscriptions' as Section, label:lang === 'en' ? 'Subscriptions' : lang === 'ua' ? 'Підписки' : 'Подписки' },
-            { id:'teachers' as Section, label:lang === 'en' ? 'Teachers' : lang === 'ua' ? 'Учителі' : 'Учителя' },
-            { id:'content' as Section, label:t(lang,'admin_content_tab') },
-            { id:'schedule' as Section, label:t(lang,'admin_schedule_tab') },
-            { id:'teacherReports' as Section, label:lang === 'en' ? '📝 Reports' : lang === 'ua' ? '📝 Звіти' : '📝 Отчёты' },
-            { id:'trialLessons' as Section, label:lang === 'en' ? 'Trial Lessons' : lang === 'ua' ? 'Пробні уроки' : 'Пробные уроки' },
-            { id:'workbooks' as Section, label:t(lang,'admin_workbooks_tab') },
-            { id:'live' as Section, label:lang === 'en' ? '📡 Live' : lang === 'ua' ? '📡 Live-уроки' : '📡 Live-уроки' },
+            { id:'students' as Section, icon:'students', label:t(lang,'admin_students_tab').replace('👥 ', '') },
+            { id:'studentCenter' as Section, icon:'student-center', label:lang === 'en' ? 'Student Center' : lang === 'ua' ? 'Центр учнів' : 'Центр учеников' },
+            { id:'subscriptions' as Section, icon:'subscriptions', label:lang === 'en' ? 'Subscriptions' : lang === 'ua' ? 'Підписки' : 'Подписки' },
+            { id:'teachers' as Section, icon:'teachers', label:lang === 'en' ? 'Teachers' : lang === 'ua' ? 'Учителі' : 'Учителя' },
+            { id:'content' as Section, icon:'content', label:t(lang,'admin_content_tab').replace('📁 ', '') },
+            { id:'schedule' as Section, icon:'schedule', label:t(lang,'admin_schedule_tab').replace('📅 ', '') },
+            { id:'conferences' as Section, icon:'conferences', label:managerCopy[lang].nav },
+            { id:'teacherReports' as Section, icon:'reports', label:lang === 'en' ? 'Reports' : lang === 'ua' ? 'Звіти' : 'Отчёты' },
+            { id:'trialLessons' as Section, icon:'trial-lessons', label:lang === 'en' ? 'Trial Lessons' : lang === 'ua' ? 'Пробні уроки' : 'Пробные уроки' },
+            { id:'workbooks' as Section, icon:'workbooks', label:t(lang,'admin_workbooks_tab').replace('📚 ', '') },
+            { id:'live' as Section, icon:'live', label:lang === 'en' ? 'Live' : lang === 'ua' ? 'Live-уроки' : 'Live-уроки' },
           ].map(sec => (
-            <button key={sec.id} onClick={() => setActiveSection(sec.id)}
-              className={`px-6 py-2.5 rounded-2xl font-body font-600 text-sm transition-all ${activeSection===sec.id?'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow-lg':'glass text-purple-600 hover:bg-pink-50'}`}>
-              {sec.label}
+            <button key={sec.id} type="button" aria-current={activeSection === sec.id ? 'page' : undefined} onClick={() => {
+              setActiveSection(sec.id);
+              if (sec.id === 'schedule') sectionNavRef.current?.scrollIntoView({ block: 'start', inline: 'nearest' });
+            }}
+              className={`teacher-section-tab flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2.5 font-body text-sm font-600 transition-all duration-300 ${activeSection===sec.id?'bg-[#a56be0] text-white shadow-lg shadow-purple-200':'glass student-dashboard-tab--idle'}`}>
+              <span className="relative h-6 w-6 flex-shrink-0 -translate-y-px">
+                <img src={`/dashboard/admin-nav/${sec.icon}.png`} alt="" aria-hidden="true" draggable={false}
+                  className={`absolute left-1/2 top-1/2 ${sec.id === 'trialLessons' ? 'h-7 w-7' : sec.id === 'teacherReports' ? 'h-9 w-9' : 'h-8 w-8'} max-w-none -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-sm`} />
+              </span>
+              <span className={sec.id === 'teacherReports' ? '-translate-x-1' : undefined}>{sec.label}</span>
             </button>
           ))}
-        </div>
+        </nav>
 
         <AnimatePresence mode="wait">
 
           {/* ===== STUDENTS ===== */}
+          {activeSection === 'conferences' && <ConferenceManager lang={lang} role="admin" />}
+
           {activeSection === 'students' && (
             <motion.div key="students" initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }}>
-              <div className="glass rounded-3xl p-4 mb-6 flex flex-col sm:flex-row gap-3">
-                <input type="text" placeholder={t(lang,'admin_search')} value={search} onChange={e => setSearch(e.target.value)} className="input-magic flex-1" />
-                <div className="flex gap-2">
+              <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+                <input type="text" aria-label={t(lang,'admin_search')} placeholder={t(lang,'admin_search')} value={search} onChange={e => setSearch(e.target.value)}
+                  className="glass h-12 min-w-0 flex-1 rounded-full px-5 font-body text-sm font-600 text-[#7226bc] placeholder:text-[#a38ab9] focus:border-[#b586df] focus:outline-none focus:ring-2 focus:ring-[#a56be0]/20 dark:text-[#e6cdff] dark:placeholder:text-[#b49acb] dark:focus:border-[#bc90ea]" />
+                <div className="flex gap-2" role="group" aria-label={t(lang,'admin_students_tab').replace('👥 ', '')}>
                   {(['all','active','pending'] as const).map(f => (
-                    <button key={f} onClick={() => setFilter(f)}
-                      className={`px-4 py-2 rounded-2xl font-body font-600 text-sm transition-all ${filter===f?'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow-lg':'bg-white/60 text-purple-600 hover:bg-pink-50'}`}>
+                    <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}
+                      className={`teacher-section-tab h-12 flex-1 whitespace-nowrap rounded-full px-5 font-body font-600 text-sm transition-all duration-300 sm:flex-none ${filter===f?'bg-[#a56be0] text-white shadow-lg shadow-purple-200 dark:shadow-none':'glass student-dashboard-tab--idle'}`}>
                       {f==='all' ? t(lang,'admin_all_label') : f==='active' ? t(lang,'admin_active_label') : t(lang,'admin_pending_label')}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="glass rounded-3xl overflow-hidden mb-6 border border-white/70 shadow-xl">
+              <div className="admin-student-directory">
                 {filtered.length === 0 ? (
-                  <div className="text-center py-16">
-                    <div className="text-5xl mb-4">🤔</div>
-                    <p className="font-display font-bold text-purple-600 text-xl">{t(lang,'admin_no_students')}</p>
-                    <p className="font-body text-purple-400 mt-2">{t(lang,'admin_no_students_desc')}</p>
+                  <div className="admin-student-directory__empty">
+                    <p>{t(lang,'admin_no_students')}</p>
+                    <span>{t(lang,'admin_no_students_desc')}</span>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full">
+                  <div className="admin-student-directory__scroll">
+                    <table>
                       <thead>
-                        <tr className="border-b border-purple-100 bg-white/35">
+                        <tr>
                           {[t(lang,'admin_student'), accessHeader, paymentHeader, t(lang,'admin_actions')].map(h => (
-                            <th key={h} className="text-left px-4 md:px-6 py-4 font-display font-bold text-purple-600 text-sm">{h}</th>
+                            <th key={h} scope="col">{h}</th>
                           ))}
                         </tr>
                       </thead>
@@ -2415,16 +2067,27 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
                         <AnimatePresence>
                           {filtered.map((user, i) => {
                             const { avg } = getStudentRating(user.id);
+                            const isPaid = user.paymentStatus === 'paid';
+                            const isSaving = savingUserId === user.id;
+                            const accessLabel = user.hasAccess
+                              ? (lang === 'en' ? 'Active' : lang === 'ua' ? 'Активний' : 'Активен')
+                              : (lang === 'en' ? 'Pending' : lang === 'ua' ? 'Очікує' : 'Ожидает');
+                            const paymentLabel = isPaid
+                              ? (lang === 'en' ? 'Paid' : 'Оплачено')
+                              : (lang === 'en' ? 'Unpaid' : 'Не оплачено');
+                            const actionLabel = user.hasAccess
+                              ? (lang === 'en' ? 'Revoke access' : lang === 'ua' ? 'Забрати доступ' : 'Забрать доступ')
+                              : (lang === 'en' ? 'Grant access' : lang === 'ua' ? 'Надати доступ' : 'Дать доступ');
                             return (
-                              <motion.tr key={user.id} initial={{ opacity:0, x:-20 }} animate={{ opacity:1, x:0 }} exit={{ opacity:0, x:20 }}
-                                transition={{ delay:i*0.05 }} className="border-b border-purple-50 bg-white/20 hover:bg-pink-50/60 transition-colors">
-                                <td className="px-4 md:px-6 py-4 min-w-[260px]">
-                                  <div className="flex items-center gap-3">
+                              <motion.tr key={user.id} initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}
+                                transition={{ delay: Math.min(i * 0.025, 0.2) }}>
+                                <td>
+                                  <div className="admin-student-directory__identity">
                                     <UserAvatar user={user} />
-                                    <div className="min-w-0">
-                                      <div className="font-body font-700 text-purple-700 text-sm">{user.name}</div>
-                                      <div className="font-body text-xs text-purple-400 truncate max-w-[210px]">{user.email}</div>
-                                      <div className="font-body text-[11px] text-pink-400">
+                                    <div className="admin-student-directory__person">
+                                      <div className="admin-student-directory__name">{user.name}</div>
+                                      <div className="admin-student-directory__email" title={user.email}>{user.email}</div>
+                                      <div className="admin-student-directory__date">
                                         {new Date(user.joinedAt).toLocaleDateString(lang==='en'?'en-GB':lang==='ua'?'uk-UA':'ru-RU', { day:'numeric', month:'short', year:'numeric' })}
                                       </div>
                                       {avg > 0 && (
@@ -2435,43 +2098,26 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
                                     </div>
                                   </div>
                                 </td>
-                                <td className="px-4 md:px-6 py-4 min-w-[190px]">
-                                  <span className={`${statusPillBase} ${accessClasses[user.accessStatus]}`}>
-                                    {savingUserId === user.id ? '...' : accessLabels[user.accessStatus]}
+                                <td>
+                                  <span className="admin-student-directory__status" data-tone={user.hasAccess ? 'active' : 'pending'}>
+                                    <i aria-hidden="true" />{accessLabel}
                                   </span>
-                                  {formatBillingLine(user) && (
-                                    <div className="mt-2 max-w-[210px] rounded-2xl border border-purple-100 bg-white/55 px-3 py-2 font-body text-[11px] font-700 leading-snug text-purple-400">
-                                      {formatBillingLine(user)}
-                                    </div>
-                                  )}
                                 </td>
-                                <td className="px-4 md:px-6 py-4 min-w-[190px]">
-                                  <span className={`${statusPillBase} ${paymentClasses[user.paymentStatus]}`}>
-                                    {savingUserId === user.id ? '...' : paymentLabels[user.paymentStatus]}
+                                <td>
+                                  <span className="admin-student-directory__status" data-tone={isPaid ? 'active' : 'unpaid'}>
+                                    <i aria-hidden="true" />{paymentLabel}
                                   </span>
-                                  {hasSubscriptionPaymentProblem(user) && (
-                                    <div className="mt-2 max-w-[210px] rounded-2xl border border-red-100 bg-red-50/70 px-3 py-2 font-body text-[11px] font-700 leading-snug text-red-500">
-                                      {formatPaymentFailedLine(user) || paymentLabels.failed}
-                                      <button
-                                        type="button"
-                                        disabled
-                                        className="mt-2 block rounded-full border border-red-200 bg-white/70 px-3 py-1.5 font-display text-[11px] font-bold text-red-500 opacity-75"
-                                      >
-                                        {updatePaymentMethodLabel}
-                                      </button>
-                                    </div>
-                                  )}
                                 </td>
-                                <td className="px-4 md:px-6 py-4 min-w-[190px]">
-                                  <div className="flex items-center gap-2">
-                                    {user.hasAccess
-                                      ? <button disabled={savingUserId === user.id} onClick={() => handleRevoke(user.id, user.name)} className="text-xs bg-red-100 text-red-500 hover:bg-red-200 px-3 py-2 rounded-2xl font-body font-700 transition-colors whitespace-nowrap disabled:opacity-60">{savingUserId === user.id ? '...' : t(lang,'admin_take')}</button>
-                                      : <button disabled={savingUserId === user.id} onClick={() => handleGrant(user.id, user.name)} className="text-xs bg-green-100 text-green-600 hover:bg-green-200 px-3 py-2 rounded-2xl font-body font-700 transition-colors whitespace-nowrap disabled:opacity-60">{savingUserId === user.id ? '...' : t(lang,'admin_give')}</button>
-                                    }
-                                    <button onClick={() => setDeleteTarget(user)}
-                                      disabled={savingUserId === user.id || deleteSaving}
-                                      className="w-9 h-9 flex items-center justify-center bg-pink-50 hover:bg-red-100 text-pink-400 hover:text-red-500 rounded-2xl transition-colors text-base disabled:opacity-60" title={t(lang,'admin_delete_title')}>
-                                      🗑️
+                                <td>
+                                  <div className="admin-student-directory__actions">
+                                    <button type="button" disabled={isSaving}
+                                      onClick={() => user.hasAccess ? handleRevoke(user.id, user.name) : handleGrant(user.id, user.name)}
+                                      className="admin-student-directory__access-button" data-access={user.hasAccess} aria-busy={isSaving}>
+                                      {isSaving ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : actionLabel}
+                                    </button>
+                                    <button type="button" onClick={() => setDeleteTarget(user)} disabled={isSaving || deleteSaving}
+                                      className="admin-student-directory__delete admin-trash-button" title={t(lang,'admin_delete_title')} aria-label={`${t(lang,'admin_delete_title')} ${user.name}`}>
+                                      <Trash2 size={17} strokeWidth={1.8} aria-hidden="true" />
                                     </button>
                                   </div>
                                 </td>
@@ -2485,281 +2131,103 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
                 )}
               </div>
 
-              <div className="grid gap-4">
-                <div className="glass rounded-3xl p-6">
-                  <h3 className="font-display font-bold text-lg text-purple-700 mb-3">{t(lang,'admin_overview')}</h3>
-                  <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                      <span className="font-body text-sm text-purple-500">{t(lang,'admin_activation_label')}</span>
-                      <span className="font-display font-bold text-purple-700">{totalStudents>0?Math.round((activeStudents/totalStudents)*100):0}%</span>
-                    </div>
-                    <div className="h-2 bg-purple-100 rounded-full overflow-hidden">
-                      <div className="h-full rounded-full bg-gradient-to-r from-pink-400 to-purple-400 transition-all duration-500" style={{ width:`${totalStudents>0?(activeStudents/totalStudents)*100:0}%` }} />
-                    </div>
-                    <p className="font-body text-xs text-purple-400">{activeStudents} {t(lang,'admin_students_have')} {totalStudents} {t(lang,'admin_students_access')}</p>
-                  </div>
-                </div>
-              </div>
+              <AdminStudentOverview lang={lang} totalStudents={totalStudents} activeStudents={activeStudents} />
             </motion.div>
           )}
 
           {activeSection === 'subscriptions' && (
             <motion.div key="subscriptions" initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }} className="space-y-5">
-              <div className="glass rounded-3xl p-4">
-                <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                  <div>
-                    <h2 className="font-display text-2xl font-black text-purple-700">
-                      {lang === 'en' ? 'Subscription management' : lang === 'ua' ? 'Керування підписками' : 'Управление подписками'}
-                    </h2>
-                    <p className="font-body text-sm font-600 text-purple-400">
-                      {lang === 'en' ? 'Profiles, Stripe payments and webhook status in one compact view.' : lang === 'ua' ? 'Профілі, Stripe-оплати та статуси webhook в одному компактному розділі.' : 'Профили, Stripe-оплаты и статусы webhook в одном компактном разделе.'}
-                    </p>
-                  </div>
-                  <button onClick={() => refreshSubscriptionHistory().then(() => showToast(lang === 'en' ? 'Payment history refreshed' : lang === 'ua' ? 'Історію платежів оновлено' : 'История платежей обновлена')).catch(error => { console.error(error); showToast(friendlyActionError(error), 'error'); })} className="rounded-2xl bg-white/70 px-4 py-2 font-body text-xs font-800 text-purple-600 shadow-sm hover:bg-pink-50">
-                    {lang === 'en' ? 'Refresh payments' : lang === 'ua' ? 'Оновити платежі' : 'Обновить платежи'}
-                  </button>
-                </div>
-
-                <div className="grid gap-3 lg:grid-cols-5">
-                  <input
-                    type="text"
-                    value={subscriptionFilters.query}
-                    onChange={event => setSubscriptionFilter('query', event.target.value)}
-                    placeholder={lang === 'en' ? 'Search by name or email' : lang === 'ua' ? 'Пошук за імʼям або email' : 'Поиск по имени или email'}
-                    className="input-magic lg:col-span-2"
-                  />
-                  <Select value={subscriptionFilters.planId} onValueChange={value => setSubscriptionFilter('planId', value)}>
-                    <SelectTrigger className="input-magic h-auto"><SelectValue /></SelectTrigger>
-                    <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">
-                      <SelectItem value="all">{lang === 'en' ? 'All plans' : lang === 'ua' ? 'Усі тарифи' : 'Все тарифы'}</SelectItem>
-                      {subscriptionPlanOptions.map(planId => <SelectItem key={planId} value={planId}>{formatPlanLabel(planId)}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <Select value={subscriptionFilters.lessonFormat} onValueChange={value => setSubscriptionFilter('lessonFormat', value)}>
-                    <SelectTrigger className="input-magic h-auto"><SelectValue /></SelectTrigger>
-                    <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">
-                      <SelectItem value="all">{lang === 'en' ? 'All formats' : lang === 'ua' ? 'Усі формати' : 'Все форматы'}</SelectItem>
-                      {subscriptionFormatOptions.map(format => <SelectItem key={format} value={format}>{formatLessonFormatLabel(format)}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <Select value={subscriptionFilters.paymentStatus} onValueChange={value => setSubscriptionFilter('paymentStatus', value)}>
-                    <SelectTrigger className="input-magic h-auto"><SelectValue /></SelectTrigger>
-                    <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">
-                      <SelectItem value="all">{lang === 'en' ? 'All payments' : lang === 'ua' ? 'Усі оплати' : 'Все оплаты'}</SelectItem>
-                      {subscriptionPaymentStatusOptions.map(status => <SelectItem key={status} value={status}>{paymentLabels[status as PaymentStatus] || status}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="mt-3 grid gap-3 lg:grid-cols-5">
-                  <Select value={subscriptionFilters.subscriptionStatus} onValueChange={value => setSubscriptionFilter('subscriptionStatus', value)}>
-                    <SelectTrigger className="input-magic h-auto"><SelectValue /></SelectTrigger>
-                    <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95">
-                      <SelectItem value="all">{lang === 'en' ? 'All subscription statuses' : lang === 'ua' ? 'Усі статуси підписки' : 'Все статусы подписки'}</SelectItem>
-                      {subscriptionStatusOptions.map(status => <SelectItem key={status} value={status}>{formatSubscriptionStatusOption(status)}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="glass overflow-hidden rounded-3xl border border-white/70 shadow-xl">
-                {filteredSubscriptions.length === 0 ? (
-                  <div className="px-6 py-12 text-center font-display text-lg font-bold text-purple-500">
-                    {lang === 'en' ? 'No subscriptions found' : lang === 'ua' ? 'Підписки не знайдено' : 'Подписки не найдены'}
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                      <thead>
-                        <tr className="border-b border-purple-100 bg-white/35">
-                          {[
-                            lang === 'en' ? 'Student' : lang === 'ua' ? 'Учень' : 'Ученик',
-                            lang === 'en' ? 'Plan' : lang === 'ua' ? 'Тариф' : 'Тариф',
-                            lang === 'en' ? 'Status' : lang === 'ua' ? 'Статус' : 'Статус',
-                            lang === 'en' ? 'Lessons' : lang === 'ua' ? 'Уроки' : 'Уроки',
-                            lang === 'en' ? 'Period' : lang === 'ua' ? 'Період' : 'Период',
-                            lang === 'en' ? 'Last payments' : lang === 'ua' ? 'Останні платежі' : 'Последние платежи',
-                            t(lang, 'admin_actions'),
-                          ].map(header => (
-                            <th key={header} className="px-4 py-3 font-display text-xs font-bold uppercase tracking-wide text-purple-500">{header}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredSubscriptions.map(row => {
-                          const student = row.user;
-                          return (
-                            <tr key={student.id} className="border-b border-purple-50 bg-white/20 align-top hover:bg-pink-50/60">
-                              <td className="min-w-[230px] px-4 py-4">
-                                <div className="flex items-center gap-3">
-                                  <UserAvatar user={student} />
-                                  <div className="min-w-0">
-                                    <div className="truncate font-body text-sm font-800 text-purple-700">{student.name}</div>
-                                    <div className="truncate font-body text-xs text-purple-400">{student.email}</div>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="min-w-[170px] px-4 py-4 font-body text-xs font-700 text-purple-500">
-                                <div className="text-sm font-800 text-purple-700">{formatPlanLabel(student.planId)}</div>
-                                <div>{formatLessonFormatLabel(student.lessonFormat)}</div>
-                              </td>
-                              <td className="min-w-[190px] px-4 py-4">
-                                <div className={`inline-flex rounded-2xl border px-3 py-1.5 font-body text-xs font-800 ${billingStatusClass(activeSubscriptionStatus({ paymentStatus: student.paymentStatus, subscriptionStatus: student.subscriptionStatus, stripeCustomerId: student.stripeCustomerId, stripeSubscriptionId: student.stripeSubscriptionId, cancelAtPeriodEnd: student.cancelAtPeriodEnd, manualAccessOverride: student.manualAccessOverride, accessStatus: student.accessStatus }))}`}>
-                                  {subscriptionStatusLabel(student)}
-                                </div>
-                                <div className="mt-2 font-body text-xs font-700 text-purple-400">
-                                  {hasConfirmedStripePayment({ paymentStatus: student.paymentStatus, stripeCustomerId: student.stripeCustomerId, stripeSubscriptionId: student.stripeSubscriptionId })
-                                    ? paymentLabels.paid
-                                    : student.paymentStatus === 'failed'
-                                      ? paymentLabels.failed
-                                      : lang === 'en' ? 'No confirmed Stripe payment' : lang === 'ua' ? 'Немає підтвердженої Stripe-оплати' : 'Нет подтверждённой Stripe-оплаты'}
-                                </div>
-                                <div className="mt-1 font-body text-[11px] font-700 text-purple-300">
-                                  {lang === 'en' ? 'Ends at period end' : lang === 'ua' ? 'Скасується в кінці періоду' : 'Отменится в конце периода'}: {student.cancelAtPeriodEnd ? (lang === 'en' ? 'yes' : lang === 'ua' ? 'так' : 'да') : (lang === 'en' ? 'no' : lang === 'ua' ? 'ні' : 'нет')}
-                                </div>
-                              </td>
-                              <td className="min-w-[120px] px-4 py-4 font-display text-xl font-black text-purple-700">
-                                {student.lessonsRemaining ?? 0}/{student.lessonsTotal ?? 0}
-                              </td>
-                              <td className="min-w-[210px] px-4 py-4 font-body text-xs font-700 text-purple-500">
-                                <div>{formatPeriod(student.currentPeriodStart, student.currentPeriodEnd)}</div>
-                                <div className="mt-1 text-purple-300">{lang === 'en' ? 'Next' : lang === 'ua' ? 'Наступний' : 'Следующий'}: {formatDate(student.nextPaymentDate)}</div>
-                                {(student.cancelAtPeriodEnd || student.subscriptionStatus === 'canceled') && (
-                                  <div className="mt-1 text-amber-700">{paidPeriodEndLabel}: {formatDate(student.currentPeriodEnd)}</div>
-                                )}
-                              </td>
-                              <td className="min-w-[180px] px-4 py-4 font-body text-xs font-700 text-purple-500">
-                                <div>{lang === 'en' ? 'Paid' : lang === 'ua' ? 'Оплачено' : 'Оплачено'}: {formatDate(row.lastSuccessfulPaymentAt)}</div>
-                                <div className="mt-1 text-red-500">{paymentFailedLabel}: {formatDate(row.lastFailedPaymentAt)}</div>
-                              </td>
-                              <td className="min-w-[250px] px-4 py-4">
-                                <div className="flex flex-wrap gap-2">
-                                  <button onClick={() => setProfileTarget(student)} className="rounded-2xl bg-white/70 px-3 py-2 font-body text-xs font-800 text-purple-600 hover:bg-pink-50">
-                                    {lang === 'en' ? 'Profile' : lang === 'ua' ? 'Профіль' : 'Профиль'}
-                                  </button>
-                                  <button onClick={() => setSelectedSubscriptionUserId(student.id)} className="rounded-2xl bg-purple-100 px-3 py-2 font-body text-xs font-800 text-purple-700 hover:bg-purple-200">
-                                    {lang === 'en' ? 'History' : lang === 'ua' ? 'Історія' : 'История'}
-                                  </button>
-                                  <button onClick={() => openLessonAdjustment(student)} className="rounded-2xl bg-green-100 px-3 py-2 font-body text-xs font-800 text-green-700 hover:bg-green-200">
-                                    {lang === 'en' ? 'Adjust lessons' : lang === 'ua' ? 'Корекція уроків' : 'Корректировать уроки'}
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
+              <AdminSubscriptions
+                lang={lang}
+                rows={subscriptionRows}
+                filteredRows={filteredSubscriptions}
+                filters={subscriptionFilters}
+                onFilter={setSubscriptionFilter}
+                onRefresh={() => refreshSubscriptionHistory().then(() => showToast(lang === 'en' ? 'Payment history refreshed' : lang === 'ua' ? 'Історію платежів оновлено' : 'История платежей обновлена')).catch(error => { console.error(error); showToast(friendlyActionError(error), 'error'); })}
+                onProfile={setProfileTarget}
+                onHistory={setSelectedSubscriptionUserId}
+                onAdjust={openLessonAdjustment}
+                renderAvatar={student => <UserAvatar user={student} />}
+                formatPlan={formatPlanLabel}
+                formatDate={formatDate}
+                paymentLabels={paymentLabels}
+              >
               {selectedSubscriptionRow && (
-                <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-                  <section className="glass rounded-3xl p-5">
-                    <div className="mb-4 flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="font-display text-xl font-black text-purple-700">{selectedSubscriptionRow.user.name}</h3>
-                        <p className="font-body text-xs text-purple-400">{selectedSubscriptionRow.user.email}</p>
-                      </div>
-                      <button onClick={() => setSelectedSubscriptionUserId(null)} className="rounded-full bg-white/70 px-3 py-1 font-body text-xs font-800 text-purple-400 hover:text-pink-500">x</button>
+                <section ref={subscriptionHistoryRef} className="admin-subscriptions__history" aria-labelledby="subscription-history-title">
+                  <header className="subscription-history__header">
+                    <h3 id="subscription-history-title">{lang === 'en' ? 'Payment history' : lang === 'ua' ? 'Історія платежів' : 'История платежей'}</h3>
+                    <button type="button" aria-label={lang === 'en' ? 'Close history' : lang === 'ua' ? 'Закрити історію' : 'Закрыть историю'} onClick={() => setSelectedSubscriptionUserId(null)} className="subscription-history__close"><X size={20} aria-hidden="true" /></button>
+                  </header>
+                  <div className="subscription-history__profile">
+                    <div className="subscription-history__identity">
+                      <UserAvatar user={selectedSubscriptionRow.user} />
+                      <div><h4>{selectedSubscriptionRow.user.name}</h4><p>{selectedSubscriptionRow.user.email}</p></div>
                     </div>
-                    <div className="grid gap-3 font-body text-xs font-700 text-purple-500">
+                    <div className="subscription-history__links">
+                      <button onClick={() => setProfileTarget(selectedSubscriptionRow.user)}>{lang === 'en' ? 'Open profile' : lang === 'ua' ? 'Відкрити профіль' : 'Открыть профиль'}</button>
+                      <button disabled={!selectedSubscriptionRow.user.stripeCustomerId} onClick={() => openStripeCustomer(selectedSubscriptionRow.user.stripeCustomerId)}>{lang === 'en' ? 'Stripe customer' : lang === 'ua' ? 'Клієнт у Stripe' : 'Клиент в Stripe'}</button>
+                      <button disabled={!selectedSubscriptionRow.user.stripeSubscriptionId} onClick={() => openStripeSubscription(selectedSubscriptionRow.user.stripeSubscriptionId)}>{lang === 'en' ? 'Stripe subscription' : lang === 'ua' ? 'Підписка у Stripe' : 'Подписка в Stripe'}</button>
+                    </div>
+                  </div>
+                  <dl className="subscription-history__summary">
+                    <div><dt>{lang === 'en' ? 'Lesson balance' : lang === 'ua' ? 'Залишок уроків' : 'Остаток уроков'}</dt><dd>{selectedSubscriptionRow.user.lessonsRemaining ?? 0}<span> / {selectedSubscriptionRow.user.lessonsTotal ?? 0}</span></dd></div>
+                    <div><dt>{lang === 'en' ? 'Subscription period' : lang === 'ua' ? 'Період підписки' : 'Период подписки'}</dt><dd>{formatPeriod(selectedSubscriptionRow.user.currentPeriodStart, selectedSubscriptionRow.user.currentPeriodEnd)}</dd></div>
+                    <div><dt>{lang === 'en' ? 'Subscription status' : lang === 'ua' ? 'Статус підписки' : 'Статус подписки'}</dt><dd>{subscriptionStatusLabel(selectedSubscriptionRow.user)}</dd></div>
+                  </dl>
+                  <details className="subscription-history__stripe">
+                    <summary>{lang === 'en' ? 'Stripe identifiers' : lang === 'ua' ? 'Ідентифікатори Stripe' : 'Идентификаторы Stripe'}</summary>
+                    <div className="subscription-history__ids">
                       {[
                         ['Stripe customer ID', selectedSubscriptionRow.user.stripeCustomerId],
                         ['Stripe subscription ID', selectedSubscriptionRow.user.stripeSubscriptionId],
                         ['Stripe price ID', selectedSubscriptionRow.user.stripePriceId],
                       ].map(([label, value]) => (
-                        <div key={label} className="rounded-2xl border border-purple-100 bg-white/60 p-3">
-                          <div className="mb-1 text-purple-300">{label}</div>
-                          <div className="break-all text-purple-700">{value || '—'}</div>
-                          {value && <button onClick={() => copyStripeId(value)} className="mt-2 rounded-xl bg-purple-100 px-3 py-1.5 text-[11px] font-800 text-purple-600 hover:bg-purple-200">{lang === 'en' ? 'Copy' : lang === 'ua' ? 'Копіювати' : 'Копировать'}</button>}
-                        </div>
+                        <div key={label}><span>{label}</span><code>{value || '—'}</code>{value && <button onClick={() => copyStripeId(value)}>{lang === 'en' ? 'Copy' : lang === 'ua' ? 'Копіювати' : 'Копировать'}</button>}</div>
                       ))}
                     </div>
-                    <div className="mt-4 grid gap-2 rounded-2xl bg-white/60 p-4 font-body text-sm font-700 text-purple-500">
-                      <div>{lang === 'en' ? 'Current lesson balance' : lang === 'ua' ? 'Поточний залишок уроків' : 'Текущий остаток уроков'}: <span className="font-black text-purple-700">{selectedSubscriptionRow.user.lessonsRemaining ?? 0}/{selectedSubscriptionRow.user.lessonsTotal ?? 0}</span></div>
-                      <div>{lang === 'en' ? 'Period' : lang === 'ua' ? 'Період' : 'Период'}: {formatPeriod(selectedSubscriptionRow.user.currentPeriodStart, selectedSubscriptionRow.user.currentPeriodEnd)}</div>
-                      <div>{lang === 'en' ? 'Cancellation status' : lang === 'ua' ? 'Статус скасування' : 'Статус отмены'}: {selectedSubscriptionRow.user.cancelAtPeriodEnd ? subscriptionStatusLabel(selectedSubscriptionRow.user) : (selectedSubscriptionRow.user.subscriptionStatus === 'canceled' ? subscriptionStatusLabel(selectedSubscriptionRow.user) : '—')}</div>
-                    </div>
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <button onClick={() => setProfileTarget(selectedSubscriptionRow.user)} className="rounded-2xl bg-white/70 px-3 py-2 font-body text-xs font-800 text-purple-600 hover:bg-pink-50">
-                        {lang === 'en' ? 'Open profile' : lang === 'ua' ? 'Відкрити профіль' : 'Открыть профиль'}
-                      </button>
-                      <button disabled={!selectedSubscriptionRow.user.stripeCustomerId} onClick={() => openStripeCustomer(selectedSubscriptionRow.user.stripeCustomerId)} className="rounded-2xl bg-purple-100 px-3 py-2 font-body text-xs font-800 text-purple-700 hover:bg-purple-200 disabled:opacity-50">
-                        Open Stripe customer
-                      </button>
-                      <button disabled={!selectedSubscriptionRow.user.stripeSubscriptionId} onClick={() => openStripeSubscription(selectedSubscriptionRow.user.stripeSubscriptionId)} className="rounded-2xl bg-purple-100 px-3 py-2 font-body text-xs font-800 text-purple-700 hover:bg-purple-200 disabled:opacity-50">
-                        Stripe subscription
-                      </button>
-                    </div>
-                  </section>
-
-                  <section className="glass rounded-3xl p-5">
-                    <h3 className="mb-4 font-display text-xl font-black text-purple-700">
-                      {lang === 'en' ? 'Payment history' : lang === 'ua' ? 'Історія платежів' : 'История платежей'}
-                    </h3>
-                    <div className="grid gap-4 lg:grid-cols-2">
-                      <div>
-                        <h4 className="mb-2 font-body text-xs font-900 uppercase tracking-wide text-green-600">
-                          {lang === 'en' ? 'Successful payments' : lang === 'ua' ? 'Успішні оплати' : 'Успешные оплаты'}
-                        </h4>
-                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                          {selectedSubscriptionPayments.length === 0 ? <div className="rounded-2xl bg-white/60 p-4 font-body text-sm text-purple-300">—</div> : selectedSubscriptionPayments.map(payment => {
-                            const refundSummary = refundSummaryForPayment(payment);
-                            return (
-                              <div key={payment.id} className="rounded-2xl border border-green-100 bg-green-50/60 p-3 font-body text-xs font-700 text-green-700">
-                                <div className="font-900">{formatDate(payment.paid_at)} · {formatMoney(payment.amount_total, payment.currency)}</div>
-                                <div className="mt-1 text-green-600">{formatPlanLabel(payment.plan_id)} · {formatLessonFormatLabel(payment.lesson_format)} · {payment.lessons_total}</div>
-                                <div className="mt-1 break-all text-green-500">invoice: {payment.stripe_invoice_id || '—'}</div>
-                                <div className={`mt-3 rounded-2xl border px-3 py-2 ${refundSummary.state === 'none' ? 'border-purple-100 bg-white/65 text-purple-400' : refundSummary.state === 'full' ? 'border-purple-100 bg-purple-50 text-purple-700' : 'border-amber-100 bg-amber-50 text-amber-700'}`}>
-                                  <div className="font-900">{refundStatusLabel(refundSummary)}</div>
-                                  {refundSummary.refundedAmount > 0 && (
-                                    <div className="mt-1">
-                                      {formatMoney(refundSummary.refundedAmount, payment.currency)}
-                                      {refundSummary.lastRefund ? ` · ${formatDate(refundSummary.lastRefund.created_at)} · ${refundSummary.lastRefund.status}` : ''}
-                                    </div>
-                                  )}
-                                  {refundSummary.lastRefund?.reason && (
-                                    <div className="mt-1 text-[11px]">{refundSummary.lastRefund.reason}</div>
-                                  )}
-                                </div>
-                                <div className="mt-3 flex flex-wrap gap-2">
-                                  <button
-                                    disabled={refundSummary.availableAmount <= 0}
-                                    onClick={() => selectedSubscriptionRow && openRefundModal(payment, selectedSubscriptionRow.user)}
-                                    className="rounded-xl bg-red-100 px-3 py-1.5 font-body text-[11px] font-900 text-red-600 hover:bg-red-200 disabled:opacity-50"
-                                  >
-                                    {lang === 'en' ? 'Issue refund' : lang === 'ua' ? 'Оформити повернення' : 'Оформить возврат'}
-                                  </button>
-                                  {refundSummary.refundedAmount > 0 && selectedSubscriptionRow && (
-                                    <button onClick={() => openLessonAdjustment(selectedSubscriptionRow.user)} className="rounded-xl bg-green-100 px-3 py-1.5 font-body text-[11px] font-900 text-green-700 hover:bg-green-200">
-                                      {lang === 'en' ? 'Adjust lesson balance' : lang === 'ua' ? 'Скоригувати залишок уроків' : 'Скорректировать остаток уроков'}
-                                    </button>
-                                  )}
-                                </div>
+                  </details>
+                  <div className="subscription-history__payments">
+                    <section aria-labelledby="subscription-success-title">
+                      <h4 id="subscription-success-title" className="subscription-history__group-title">{lang === 'en' ? 'Successful payments' : lang === 'ua' ? 'Успішні оплати' : 'Успешные оплаты'}<span>{selectedSubscriptionPayments.length}</span></h4>
+                      <div className="subscription-history__payment-grid">
+                        {selectedSubscriptionPayments.length === 0 ? <p className="subscription-history__empty">{lang === 'en' ? 'No successful payments yet' : lang === 'ua' ? 'Успішних оплат поки немає' : 'Успешных оплат пока нет'}</p> : selectedSubscriptionPayments.map(payment => {
+                          const refundSummary = refundSummaryForPayment(payment);
+                          return (
+                            <article key={payment.id} className="subscription-history__payment-card">
+                              <div className="subscription-history__payment-heading"><strong>{formatMoney(payment.amount_total, payment.currency)}</strong><time dateTime={payment.paid_at}>{formatDate(payment.paid_at)}</time></div>
+                              <p className="subscription-history__plan">{formatPlanLabel(payment.plan_id)}</p>
+                              <p className="subscription-history__meta">{payment.lesson_format === 'individual' ? (lang === 'en' ? 'Individual' : lang === 'ua' ? 'Індивідуально' : 'Индивидуально') : formatLessonFormatLabel(payment.lesson_format)} · {lang === 'en' ? 'Lessons' : lang === 'ua' ? 'Уроки' : 'Уроки'}: {payment.lessons_total}</p>
+                              <p className="subscription-history__invoice">{lang === 'en' ? 'Invoice' : lang === 'ua' ? 'Рахунок' : 'Счёт'}: <span>{payment.stripe_invoice_id || '—'}</span></p>
+                              <div className="subscription-history__refund" data-state={refundSummary.state}>
+                                <span>{refundStatusLabel(refundSummary)}</span>
+                                {refundSummary.refundedAmount > 0 && <p>{formatMoney(refundSummary.refundedAmount, payment.currency)}{refundSummary.lastRefund ? ` · ${formatDate(refundSummary.lastRefund.created_at)} · ${refundSummary.lastRefund.status}` : ''}</p>}
+                                {refundSummary.lastRefund?.reason && <p>{refundSummary.lastRefund.reason}</p>}
                               </div>
-                            );
-                          })}
-                        </div>
+                              <div className="subscription-history__payment-actions">
+                                <button disabled={refundSummary.availableAmount <= 0} onClick={() => openRefundModal(payment, selectedSubscriptionRow.user)}>{lang === 'en' ? 'Issue refund' : lang === 'ua' ? 'Оформити повернення' : 'Оформить возврат'}</button>
+                                {refundSummary.refundedAmount > 0 && <button onClick={() => openLessonAdjustment(selectedSubscriptionRow.user)}>{lang === 'en' ? 'Adjust lesson balance' : lang === 'ua' ? 'Скоригувати залишок уроків' : 'Скорректировать остаток уроков'}</button>}
+                              </div>
+                            </article>
+                          );
+                        })}
                       </div>
-                      <div>
-                        <h4 className="mb-2 font-body text-xs font-900 uppercase tracking-wide text-red-600">
-                          {lang === 'en' ? 'Failed payments' : lang === 'ua' ? 'Неуспішні оплати' : 'Неуспешные оплаты'}
-                        </h4>
-                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                          {selectedSubscriptionFailures.length === 0 ? <div className="rounded-2xl bg-white/60 p-4 font-body text-sm text-purple-300">—</div> : selectedSubscriptionFailures.map(failure => (
-                            <div key={failure.id} className="rounded-2xl border border-red-100 bg-red-50/70 p-3 font-body text-xs font-700 text-red-600">
-                              <div className="font-900">{formatDate(failure.created_at)} · {formatMoney(failure.amount_due, failure.currency)}</div>
-                              <div className="mt-1">{lang === 'en' ? 'Status' : lang === 'ua' ? 'Статус' : 'Статус'}: {failure.status}</div>
-                              <div className="mt-1 break-all text-red-400">invoice: {failure.stripe_invoice_id}</div>
-                            </div>
-                          ))}
-                        </div>
+                    </section>
+                    <section aria-labelledby="subscription-failed-title">
+                      <h4 id="subscription-failed-title" className="subscription-history__group-title">{lang === 'en' ? 'Failed payments' : lang === 'ua' ? 'Неуспішні оплати' : 'Неуспешные оплаты'}<span>{selectedSubscriptionFailures.length}</span></h4>
+                      <div className="subscription-history__payment-grid">
+                        {selectedSubscriptionFailures.length === 0 ? <p className="subscription-history__empty">{lang === 'en' ? 'No failed payments' : lang === 'ua' ? 'Неуспішних оплат немає' : 'Неуспешных оплат нет'}</p> : selectedSubscriptionFailures.map(failure => (
+                          <article key={failure.id} className="subscription-history__payment-card" data-failed="true">
+                            <div className="subscription-history__payment-heading"><strong>{formatMoney(failure.amount_due, failure.currency)}</strong><time dateTime={failure.created_at}>{formatDate(failure.created_at)}</time></div>
+                            <p className="subscription-history__plan">{lang === 'en' ? 'Status' : lang === 'ua' ? 'Статус' : 'Статус'}: {failure.status}</p>
+                            <p className="subscription-history__invoice">{lang === 'en' ? 'Invoice' : lang === 'ua' ? 'Рахунок' : 'Счёт'}: <span>{failure.stripe_invoice_id || '—'}</span></p>
+                          </article>
+                        ))}
                       </div>
-                    </div>
-                  </section>
-                </div>
+                    </section>
+                  </div>
+                </section>
               )}
+              </AdminSubscriptions>
             </motion.div>
           )}
 
@@ -2774,529 +2242,381 @@ export default function Admin({ lang, setLang }: { lang: Lang; setLang: (l: Lang
 
           {/* ===== CONTENT & GRADES ===== */}
           {activeSection === 'content' && (
-            <motion.div key="content" initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }}>
-              <TeacherContentPlanner lang={lang} users={users} onToast={showToast} />
-              <div className="glass rounded-3xl p-6 mb-6">
-                <h3 className="font-display font-bold text-xl text-purple-700 mb-1">{t(lang,'admin_content_title')}</h3>
-                <p className="font-body text-sm text-purple-400 mb-6">{t(lang,'admin_content_desc')}</p>
-
-                <div className="mb-6">
-                  <label className="font-body font-600 text-purple-600 text-sm mb-2 block">{t(lang,'admin_select_student')}</label>
-                  <Select value={contentUserId || undefined} onValueChange={v => { setContentUserId(v); setEditingId(null); setShowNewModule(false); setShowNewExtra(false); }}>
-                    <SelectTrigger className="input-magic h-auto"><SelectValue placeholder={`— ${t(lang,'admin_select_student')} —`} /></SelectTrigger>
-                    <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95 backdrop-blur">
-                      {users.map(u => <SelectItem key={u.id} value={u.id} className="rounded-xl font-body">{u.name} ({u.email})</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+            <motion.div key="content" initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }}
+              className="admin-content">
+              <TeacherContentPlanner lang={lang} users={users} onToast={showToast} disabled={contentBusy}
+                onAssigned={ids => { if (ids.includes(contentUserRef.current)) setContentReload(value => value + 1); }} />
+              <div className="admin-content__panel">
+                <div ref={studentContentRef} className="admin-content__student-toolbar">
+                  <ContentSelect label={t(lang, 'admin_select_student')} value={contentUserId}
+                    onChange={selectContentStudent} disabled={contentBusy || !users.length} triggerRef={contentSelectRef}>
+                    {users.map(user => <SelectItem key={user.id} value={user.id}>{user.name} · {user.email}</SelectItem>)}
+                  </ContentSelect>
+                  {contentUserId && !contentLoading && !contentLoadFailed && contentItems.length > 0 && (
+                    <p className="admin-content__summary" aria-live="polite">
+                      {contentItems.filter(item => item.unlocked).length}/{contentItems.length} {t(lang, 'admin_unlocked_of')}
+                    </p>
+                  )}
                 </div>
 
-                {!contentUserId && (
-                  <div className="rounded-3xl border border-purple-100 bg-gradient-to-br from-white via-pink-50/60 to-purple-50/70 p-6 shadow-sm">
-                    <div className="flex items-start gap-4">
-                      <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-white text-2xl shadow-sm">📂</span>
-                      <div>
-                        <h4 className="font-display text-xl font-black text-purple-700">
-                          {lang === 'en' ? 'Choose a student' : lang === 'ua' ? 'Оберіть учня' : 'Выберите ученика'}
-                        </h4>
-                        <p className="mt-1 font-body text-sm font-600 text-purple-400">
-                          {lang === 'en'
-                            ? 'Select a student to view content, grades and progress. Empty values are hidden until a student is selected.'
-                            : lang === 'ua'
-                              ? 'Оберіть учня, щоб переглянути контент, оцінки та прогрес. Порожні значення приховані до вибору учня.'
-                              : 'Выберите ученика, чтобы увидеть контент, оценки и прогресс. Пустые значения не показываются как реальные данные.'}
-                        </p>
-                      </div>
-                    </div>
+                {!users.length && <p className="admin-content__notice">{contentCopy.noStudents}</p>}
+                {contentLoading && <p className="admin-content__notice" role="status">{contentCopy.loading}</p>}
+                {contentLoadFailed && (
+                  <div className="admin-content__notice" role="alert">
+                    {contentCopy.loadFailed}
+                    <button type="button" className="admin-content__button" onClick={() => setContentReload(value => value + 1)}>
+                      <RefreshCw size={14} />{contentCopy.retry}
+                    </button>
                   </div>
                 )}
 
-                {contentUserId && (
-                  <AnimatePresence>
-                    <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }}>
-                      {/* Modules list */}
-                      <div className="space-y-6 mb-6">
+                {contentUserId && !contentLoading && !contentLoadFailed && (
+                  <>
+                    <div className="admin-content__add-actions">
+                      <button type="button" disabled={contentBusy} aria-expanded={showNewModule} title={contentCopy.blockHint}
+                        onClick={() => { setShowNewExtra(false); setShowNewModule(!showNewModule); }}
+                        className="admin-content__button admin-content__button--primary">
+                        <Plus size={17} aria-hidden="true" />{contentCopy.addBlock}
+                      </button>
+                      {([
+                        { type: 'grammar', emoji: '📝', label: contentCopy.addGrammar },
+                        { type: 'listening', emoji: '🎧', label: contentCopy.addListening },
+                        { type: 'checkpoint', emoji: '🏁', label: contentCopy.addCheckpoint },
+                      ] as const).map(({ type, emoji, label }) => {
+                        const expanded = showNewExtra && type === newExtraType;
+                        return (
+                          <button key={type} type="button" disabled={contentBusy} aria-expanded={expanded}
+                            onClick={() => {
+                              setShowNewModule(false);
+                              setNewExtraType(type);
+                              setNewExtraEmoji(emoji);
+                              setShowNewExtra(!expanded);
+                            }} className="admin-content__button">
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {/* Additional material form */}
+                    <AnimatePresence>
+                      {showNewExtra && (
+                        <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }}
+                          className="admin-content__form">
+                          <h4 className="admin-content__heading">
+                            {newExtraType==='grammar' ? t(lang,'admin_new_grammar_title').replace('📝 ', '')
+                              : newExtraType==='listening' ? t(lang,'admin_new_listening_title').replace('🎧 ', '')
+                              : t(lang,'admin_new_checkpoint_title').replace('🏁 ', '')}
+                          </h4>
+                          {renderContentTargetPicker(contentTargetText.title, contentTargetMode, setContentTargetMode, contentSelectedIds, setContentSelectedIds)}
+                          <div className="admin-content__form-card">
+                            {newExtraType === 'checkpoint' && (
+                              <AdminContentDateTimeField kind="due" lang={lang} value={newExtraDueDate}
+                                onChange={setNewExtraDueDate} disabled={contentBusy} />
+                            )}
+                            <div className="admin-content__fields">
+                              <label className="admin-content__field">
+                                <span className="admin-content__field-label block">{t(lang,'admin_title_label')}</span>
+                                <input type="text" value={newExtraTitle} onChange={e => setNewExtraTitle(e.target.value)} className="admin-content__input" />
+                              </label>
+                              <label className="admin-content__field">
+                                <span className="admin-content__field-label block">{t(lang,'admin_emoji_label')}</span>
+                                <input type="text" value={newExtraEmoji} onChange={e => setNewExtraEmoji(e.target.value)} className="admin-content__input" maxLength={4} />
+                              </label>
+                            </div>
+                            <div className="admin-content__fields">
+                              <AdminContentDateTimeField kind="date" lang={lang} value={newExtraSchedDate}
+                                onChange={setNewExtraSchedDate} disabled={contentBusy} />
+                              <AdminContentDateTimeField kind="time" lang={lang} value={newExtraSchedTime}
+                                onChange={setNewExtraSchedTime} disabled={contentBusy} />
+                            </div>
+                            <div>
+                              <span className="admin-content__field-label block mb-1">
+                                {newExtraType==='listening' ? t(lang,'admin_file_audio_label').replace('🎵 ', '') : t(lang,'admin_file_label').replace('📎 ', '')}
+                              </span>
+                              <div className="space-y-2 mb-2">
+                                <FileBtn id="extra-file-upload"
+                                  accept={newExtraType==='listening'?'audio/*,image/*,application/pdf':'image/*,application/pdf,.doc,.docx'}
+                                  label={newExtraType==='listening' ? t(lang,'admin_attach_audio_btn') : t(lang,'admin_attach_btn')}
+                                  onFile={async file => { setNewExtraFile(await fileToDataUrl(file)); setNewExtraFileName(file.name); }} />
+                                {newExtraFileName && (
+                                  <div className="admin-content__attachment">
+                                    <Paperclip size={13} className="shrink-0" aria-hidden="true" />
+                                    <span>{newExtraFileName}</span>
+                                    <button onClick={() => { setNewExtraFile(''); setNewExtraFileName(''); }} type="button" aria-label={contentCopy.removeFile}><X size={14} aria-hidden="true" /></button>
+                                  </div>
+                                )}
+                              </div>
+                              <input type="url" value={newExtraLink} onChange={e => setNewExtraLink(e.target.value)} aria-label={contentCopy.link} placeholder={linkPlaceholder}
+                                className="admin-content__input" />
+                            </div>
+                          </div>
+                          <div className="admin-content__actions">
+                            <button onClick={addExtra} disabled={contentBusy} className="admin-content__button admin-content__button--primary">{contentSaving ? '...' : t(lang,'admin_add_btn').replace('✨ ', '')}</button>
+                            <button onClick={() => setShowNewExtra(false)} disabled={contentBusy} className="admin-content__button">{t(lang,'admin_cancel_btn')}</button>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    {/* New module form */}
+                    <AnimatePresence>
+                      {showNewModule && (
+                        <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }}
+                          className="admin-content__form">
+                          <h4 className="admin-content__heading">{t(lang,'admin_new_module_title').replace('✨ ', '')}</h4>
+                          {renderContentTargetPicker(contentTargetText.title, contentTargetMode, setContentTargetMode, contentSelectedIds, setContentSelectedIds)}
+                          <div className="admin-content__module-fields">
+                            {(['lesson','homework','practice'] as const).map(type => {
+                              const [schedule, setSchedule] = ({
+                                lesson: [newModSchedLesson, setNewModSchedLesson],
+                                homework: [newModSchedHW, setNewModSchedHW],
+                                practice: [newModSchedPractice, setNewModSchedPractice],
+                              } as const)[type];
+                              return (
+                                <fieldset key={type} className="admin-content__form-card">
+                                  <legend>{contentCopy[type]}</legend>
+                                  <div className="admin-content__fields">
+                                    <label className="admin-content__field">
+                                      <span className="admin-content__field-label block">{t(lang,'admin_title_label')}</span>
+                                      <input type="text" value={newModTitle[type]} onChange={e => setNewModTitle(p => ({ ...p, [type]:e.target.value }))} className="admin-content__input" />
+                                    </label>
+                                    <label className="admin-content__field">
+                                      <span className="admin-content__field-label block">{t(lang,'admin_emoji_label')}</span>
+                                      <input type="text" value={newModEmoji[type]} onChange={e => setNewModEmoji(p => ({ ...p, [type]:e.target.value }))} className="admin-content__input" maxLength={4} />
+                                    </label>
+                                  </div>
+                                  {type === 'homework' && (
+                                    <AdminContentDateTimeField kind="due" lang={lang} value={newModDue}
+                                      onChange={setNewModDue} disabled={contentBusy} />
+                                  )}
+                                  <div className="admin-content__fields">
+                                    <AdminContentDateTimeField kind="date" lang={lang} value={schedule.date} disabled={contentBusy}
+                                      onChange={date => setSchedule(previous => ({ ...previous, date }))} />
+                                    <AdminContentDateTimeField kind="time" lang={lang} value={schedule.time} disabled={contentBusy}
+                                      onChange={time => setSchedule(previous => ({ ...previous, time }))} />
+                                  </div>
+                                  <div>
+                                    <span className="admin-content__field-label block">{t(lang,'admin_file_label').replace('📎 ', '')}</span>
+                                    <div className="space-y-2 mb-2">
+                                      <FileBtn id={`new-mod-${type}-${contentUserId}`}
+                                        accept="image/*,application/pdf,.doc,.docx,.ppt,.pptx,audio/*"
+                                        label={t(lang,'admin_attach_btn')}
+                                        onFile={async file => {
+                                          const dataUrl = await fileToDataUrl(file);
+                                          setNewModFile(p => ({ ...p, [type]: dataUrl }));
+                                          setNewModFileName(p => ({ ...p, [type]: file.name }));
+                                        }} />
+                                      {newModFileName[type] && (
+                                        <div className="admin-content__attachment">
+                                          <Paperclip size={13} className="shrink-0" aria-hidden="true" />
+                                          <span>{newModFileName[type]}</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                    <input type="url" value={newModLink[type]} onChange={e => setNewModLink(p => ({ ...p, [type]: e.target.value }))} aria-label={contentCopy.link} placeholder={linkPlaceholder}
+                                      className="admin-content__input" />
+                                  </div>
+                                </fieldset>
+                              );
+                            })}
+                          </div>
+                          <div className="admin-content__actions">
+                            <button onClick={addModule} disabled={contentBusy} className="admin-content__button admin-content__button--primary">{contentSaving ? '...' : t(lang,'admin_create_module').replace('✨ ', '')}</button>
+                            <button onClick={() => setShowNewModule(false)} disabled={contentBusy} className="admin-content__button">{t(lang,'admin_cancel_btn')}</button>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                    {!moduleIds.length && <p className="admin-content__notice">{contentCopy.empty}</p>}
+                    {moduleIds.length > 0 && (
+                      <div className="admin-content__modules">
                         {moduleIds.map(moduleId => {
-                          const items = contentItems.filter(i => i.moduleId === moduleId);
-                          const { badge, title: modTitle, isExtra } = getModuleLabel(moduleId);
-                          const bgClass = isExtra
-                            ? moduleId.startsWith('grammar-')
-                              ? 'bg-gradient-to-br from-yellow-50 to-amber-50/60 border-yellow-100'
-                              : 'bg-gradient-to-br from-green-50 to-teal-50/60 border-green-100'
-                            : 'bg-white/60 border-purple-100';
-                          const badgeClass = isExtra
-                            ? moduleId.startsWith('grammar-')
-                              ? 'bg-gradient-to-br from-yellow-400 to-amber-500'
-                              : 'bg-gradient-to-br from-green-400 to-teal-500'
-                            : 'bg-gradient-to-br from-pink-400 to-purple-400';
+                          const items = contentItems.filter(item => item.moduleId === moduleId);
+                          const moduleTitle = getModuleLabel(moduleId, items);
                           return (
-                            <div key={moduleId} className={`rounded-3xl p-5 border ${bgClass}`}>
-                              <div className="flex items-center justify-between mb-4 gap-3">
-                                <h4 className="font-display font-bold text-purple-700 text-lg flex items-center gap-2">
-                                  <span className={`w-9 h-9 rounded-full text-white flex items-center justify-center font-black text-sm flex-shrink-0 ${badgeClass}`}>
-                                    {badge}
-                                  </span>
-                                  {modTitle}
-                                </h4>
-                                <button
-                                  onClick={() => handleDeleteModule(moduleId)}
-                                  className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl font-body font-600 transition-all whitespace-nowrap ${confirmDeleteModule===moduleId?'bg-red-500 text-white shadow-lg':'glass text-red-500 hover:bg-red-50 border border-red-100'}`}>
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  {confirmDeleteModule===moduleId
-                                    ? (lang==='en'?'Sure?':lang==='ua'?'Впевнені?':'Уверены?')
-                                    : (lang==='en'?'Delete block':lang==='ua'?'Видалити блок':'Удалить блок')}
+                            <section key={moduleId} className="admin-content__module">
+                              <div className="admin-content__module-header">
+                                <h3>{moduleTitle}</h3>
+                                <button type="button" disabled={contentBusy}
+                                  onClick={() => setContentDelete({ type: 'module', id: moduleId, title: items.length === 1 ? items[0].title : moduleTitle })}
+                                  className="admin-content__button admin-content__button--danger admin-trash-button admin-trash-button--label">
+                                  <Trash2 size={14} aria-hidden="true" />{contentCopy.deleteBlock}
                                 </button>
                               </div>
-                              <div className="space-y-3">
-                                {items.map(item => (
-                                  <div key={item.id} className="bg-white rounded-2xl p-4 border border-purple-50 shadow-sm">
-                                    <div className="flex items-start gap-3 mb-2">
-                                      <span className="text-2xl flex-shrink-0">{item.emoji}</span>
-                                      <div className="flex-1 min-w-0">
-                                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                                          <span className={`text-xs px-2 py-0.5 rounded-full font-body font-600 ${typeBadge(item.type)}`}>{typeLabel(item.type)}</span>
-                                          <span className={`text-xs px-2 py-0.5 rounded-full font-body font-600 ${item.unlocked?'bg-green-100 text-green-600':'bg-gray-100 text-gray-500'}`}>
-                                            {item.unlocked ? t(lang,'admin_unlocked_label') : t(lang,'admin_locked_label')}
-                                          </span>
-                                        </div>
-                                        <p className="font-body font-600 text-purple-700 text-sm">{item.title}</p>
-                                        {item.fileName && <p className="font-body text-xs text-purple-400 truncate mt-0.5">📎 {item.fileName}</p>}
-                                        {item.dueDate && <p className="font-body text-xs text-purple-400 mt-0.5">📅 {t(lang,'dash_due')} {new Date(item.dueDate).toLocaleDateString(lang==='en'?'en-GB':lang==='ua'?'uk-UA':'ru-RU')}</p>}
-                                        {item.scheduledDate && <p className="font-body text-xs text-blue-400 mt-0.5">🗓 {item.scheduledDate} {item.scheduledTime}</p>}
+                              {items.map(item => {
+                                const Icon = contentIcons[item.type] || Layers;
+                                const editLabel = t(lang, 'admin_edit_btn').replace('✏️ ', '');
+                                return (
+                                  <div key={item.id} className="admin-content__material">
+                                    <div className="admin-content__material-main">
+                                      <span className="admin-content__material-icon" data-type={item.type} aria-hidden="true">
+                                        {item.emoji || <Icon size={19} />}
+                                      </span>
+                                      <div>
+                                        {moduleTitle !== contentCopy[item.type] && <div className="admin-content__material-type">{contentCopy[item.type]}</div>}
+                                        <h4 className="admin-content__material-title">{item.title}</h4>
+                                        {(item.fileName || item.dueDate || item.scheduledDate || !!item.starRating) && (
+                                          <div className="admin-content__material-details">
+                                            {item.fileName && <span><Paperclip size={13} aria-hidden="true" />{item.fileName}</span>}
+                                            {item.dueDate && <span><Flag size={13} aria-hidden="true" />{t(lang, 'dash_due')} {new Date(`${item.dueDate}T00:00:00`).toLocaleDateString(lang === 'en' ? 'en-GB' : lang === 'ua' ? 'uk-UA' : 'ru-RU')}</span>}
+                                            {item.scheduledDate && <span><CalendarDays size={13} aria-hidden="true" />{item.scheduledDate} {item.scheduledTime}</span>}
+                                            {!!item.starRating && (
+                                              <span aria-label={`${t(lang, 'admin_stars_label')} ${item.starRating}/5`}>
+                                                <Star size={14} className="admin-content__rating-star" aria-hidden="true" />{item.starRating}/5
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
                                         {item.type === 'listening' && (
-                                          <div className="mt-2 flex flex-wrap gap-2">
-                                            <button onClick={() => generateListeningAudio(item)} disabled={listeningAudioBusyId === item.id}
-                                              className="inline-flex items-center gap-1.5 rounded-xl bg-pink-50 px-3 py-1.5 font-body text-xs font-800 text-pink-600 transition hover:bg-pink-100 disabled:opacity-60">
-                                              {listeningAudioBusyId === item.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : item.fileUrl ? <RefreshCw className="h-3.5 w-3.5" /> : <Wand2 className="h-3.5 w-3.5" />}
-                                              {item.fileUrl ? (lang === 'en' ? 'Regenerate audio' : lang === 'ua' ? 'Перегенерувати аудіо' : 'Перегенерировать аудио') : (lang === 'en' ? 'Generate audio' : lang === 'ua' ? 'Згенерувати аудіо' : 'Сгенерировать аудио')}
+                                          <div className="admin-content__audio-actions">
+                                            <button type="button" onClick={() => generateListeningAudio(item)} disabled={contentBusy} className="admin-content__button">
+                                              {listeningAudioBusyId === item.id ? <Loader2 size={14} className="animate-spin" /> : item.fileUrl ? <RefreshCw size={14} /> : <Wand2 size={14} />}
+                                              {item.fileUrl ? (lang === 'en' ? 'Regenerate audio' : lang === 'ua' ? 'Згенерувати аудіо повторно' : 'Сгенерировать аудио заново') : (lang === 'en' ? 'Generate audio' : lang === 'ua' ? 'Згенерувати аудіо' : 'Сгенерировать аудио')}
                                             </button>
                                             {item.fileUrl && (
-                                              <button onClick={() => deleteListeningAudio(item)} disabled={listeningAudioBusyId === item.id}
-                                                className="rounded-xl border border-red-100 bg-white px-3 py-1.5 font-body text-xs font-800 text-red-400 transition hover:bg-red-50 disabled:opacity-60">
+                                              <button type="button" onClick={() => deleteListeningAudio(item)} disabled={contentBusy}
+                                                className="admin-content__button admin-content__button--danger admin-trash-button admin-trash-button--label">
                                                 {lang === 'en' ? 'Delete audio' : lang === 'ua' ? 'Видалити аудіо' : 'Удалить аудио'}
                                               </button>
                                             )}
                                           </div>
                                         )}
-                                        {item.starRating && item.starRating > 0 && (
-                                          <div className="flex gap-0.5 mt-1">{[1,2,3,4,5].map(s => <span key={s} className={`text-sm ${s<=item.starRating!?'text-yellow-400':'text-gray-200'}`}>★</span>)}</div>
-                                        )}
                                       </div>
-                                      <div className="flex gap-2 flex-shrink-0">
-                                        <button onClick={() => toggleUnlock(item.id, item.unlocked)}
-                                          className={`text-xs px-3 py-1.5 rounded-xl font-body font-600 transition-colors whitespace-nowrap ${item.unlocked?'bg-red-100 text-red-500 hover:bg-red-200':'bg-green-100 text-green-600 hover:bg-green-200'}`}>
-                                          {item.unlocked ? t(lang,'admin_close_btn') : t(lang,'admin_open_btn')}
+                                      <div className="admin-content__material-actions">
+                                        <ContentAccessSwitch checked={item.unlocked} label={`${contentCopy.access} «${item.title}»`}
+                                          status={t(lang, item.unlocked ? 'admin_open_btn' : 'admin_close_btn')}
+                                          disabled={contentBusy} busy={accessSavingId === item.id} onToggle={() => toggleUnlock(item)} />
+                                        <button type="button" disabled={contentBusy} aria-expanded={editingId === item.id}
+                                          aria-label={`${editLabel} «${item.title}»`} title={editLabel}
+                                          onClick={() => editingId === item.id ? setEditingId(null) : startEdit(item)}
+                                          className="admin-content__button admin-content__button--icon">
+                                          <Pencil size={15} aria-hidden="true" />
                                         </button>
-                                        <button onClick={() => editingId===item.id ? setEditingId(null) : startEdit(item)}
-                                          className="text-xs bg-purple-100 text-purple-600 hover:bg-purple-200 px-3 py-1.5 rounded-xl font-body font-600 transition-colors">
-                                          ✏️
-                                        </button>
-                                        <button onClick={() => handleDeleteItem(item.id)}
-                                          title={lang==='en'?'Delete':lang==='ua'?'Видалити':'Удалить'}
-                                          className={`flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-xl font-body font-600 transition-all ${confirmDeleteItem===item.id?'bg-red-500 text-white shadow':'bg-red-50 text-red-500 hover:bg-red-100 border border-red-100'}`}>
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                          {confirmDeleteItem===item.id && <span>{lang==='en'?'Sure?':lang==='ua'?'Впевнені?':'Уверены?'}</span>}
+                                        <button type="button" disabled={contentBusy}
+                                          aria-label={`${t(lang, 'admin_do_delete')} «${item.title}»`} title={t(lang, 'admin_do_delete')}
+                                          onClick={() => setContentDelete({ type: 'item', id: item.id, title: item.title })}
+                                          className="admin-content__button admin-content__button--icon admin-content__button--danger admin-trash-button">
+                                          <Trash2 size={15} aria-hidden="true" />
                                         </button>
                                       </div>
                                     </div>
-
                                     {/* Inline editor */}
                                     <AnimatePresence>
                                       {editingId === item.id && (
                                         <motion.div initial={{ opacity:0, height:0 }} animate={{ opacity:1, height:'auto' }} exit={{ opacity:0, height:0 }}
-                                          className="border-t border-purple-100 pt-4 space-y-3">
+                                          className="admin-content__form">
                                           {renderContentTargetPicker(contentTargetText.editTitle, editTargetMode, setEditTargetMode, editSelectedIds, setEditSelectedIds)}
-                                          <div className="grid grid-cols-2 gap-3">
-                                            <div>
-                                              <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_title_label')}</label>
-                                              <input type="text" value={editTitle} onChange={e => setEditTitle(e.target.value)} className="input-magic text-sm py-2" />
-                                            </div>
-                                            <div>
-                                              <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_emoji_label')}</label>
-                                              <input type="text" value={editEmoji} onChange={e => setEditEmoji(e.target.value)} className="input-magic text-sm py-2" maxLength={4} />
-                                            </div>
+                                          <div className="admin-content__fields">
+                                            <label className="admin-content__field">
+                                              <span className="admin-content__field-label block">{t(lang,'admin_title_label')}</span>
+                                              <input type="text" value={editTitle} onChange={e => setEditTitle(e.target.value)} className="admin-content__input" />
+                                            </label>
+                                            <label className="admin-content__field">
+                                              <span className="admin-content__field-label block">{t(lang,'admin_emoji_label')}</span>
+                                              <input type="text" value={editEmoji} onChange={e => setEditEmoji(e.target.value)} className="admin-content__input" maxLength={4} />
+                                            </label>
                                           </div>
-                                          {item.type === 'homework' && (
-                                            <div>
-                                              <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_due_label')}</label>
-                                              <input type="date" value={editDueDate} onChange={e => setEditDueDate(e.target.value)} className="input-magic text-sm py-2" />
-                                            </div>
+                                          {(item.type === 'homework' || item.type === 'checkpoint') && (
+                                            <AdminContentDateTimeField kind="due" lang={lang} value={editDueDate}
+                                              onChange={setEditDueDate} disabled={contentBusy} />
                                           )}
-                                          <div className="grid grid-cols-2 gap-3">
-                                            <div>
-                                              <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_date_label')}</label>
-                                              <input type="date" value={editSchedDate} onChange={e => setEditSchedDate(e.target.value)} className="input-magic text-sm py-2" />
-                                            </div>
-                                            <div>
-                                              <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_time_label')}</label>
-                                              <input type="time" value={editSchedTime} onChange={e => setEditSchedTime(e.target.value)} className="input-magic text-sm py-2" />
-                                            </div>
+                                          <div className="admin-content__fields">
+                                            <AdminContentDateTimeField kind="date" lang={lang} value={editSchedDate}
+                                              onChange={setEditSchedDate} disabled={contentBusy} />
+                                            <AdminContentDateTimeField kind="time" lang={lang} value={editSchedTime}
+                                              onChange={setEditSchedTime} disabled={contentBusy} />
                                           </div>
                                           <div>
-                                            <label className="font-body text-xs text-purple-500 font-600 mb-2 block">
-                                              {item.type==='listening' ? t(lang,'admin_file_audio_label') : t(lang,'admin_file_label')}
-                                            </label>
-                                            <div className="space-y-2">
+                                            <span className="admin-content__field-label block mb-1">
+                                              {item.type==='listening' ? t(lang,'admin_file_audio_label').replace('🎵 ', '') : t(lang,'admin_file_label').replace('📎 ', '')}
+                                            </span>
+                                            <div className="space-y-2 mb-2">
                                               <FileBtn id={`edit-${item.id}`}
                                                 accept={item.type==='listening'?'audio/*,image/*,application/pdf':'image/*,application/pdf,.doc,.docx,.ppt,.pptx,audio/*'}
                                                 label={item.type==='listening' ? t(lang,'admin_attach_audio_btn') : t(lang,'admin_attach_btn')}
-                                                onFile={(d,n) => { setEditFileDataUrl(d); setEditFileName(n); }} />
+                                                onFile={async file => { setEditFileDataUrl(await fileToDataUrl(file)); setEditFileName(file.name); }} />
                                               {editFileName && (
-                                                <div className="flex items-center gap-2 bg-green-50 rounded-xl px-3 py-2">
-                                                  <span className="text-green-500 text-sm">✅</span>
-                                                  <span className="font-body text-xs text-green-700 truncate">{editFileName}</span>
-                                                  <button onClick={() => { setEditFileDataUrl(''); setEditFileName(''); }} className="text-red-400 hover:text-red-600 ml-auto text-xs">×</button>
+                                                <div className="admin-content__attachment">
+                                                  <Paperclip size={13} className="shrink-0" aria-hidden="true" />
+                                                  <span>{editFileName}</span>
+                                                  <button onClick={() => { setEditFileDataUrl(''); setEditFileName(''); }} type="button" aria-label={contentCopy.removeFile}><X size={14} aria-hidden="true" /></button>
                                                 </div>
                                               )}
                                             </div>
-                                            <input type="url" value={editExternalLink} onChange={e => setEditExternalLink(e.target.value)} placeholder={`🔗 ${linkPlaceholder}`}
-                                              className="input-magic text-sm py-2 mt-2" />
+                                            <input type="url" value={editExternalLink} onChange={e => setEditExternalLink(e.target.value)} aria-label={contentCopy.link} placeholder={linkPlaceholder}
+                                              className="admin-content__input" />
                                           </div>
                                           {isGradedContentType(item.type) && (
                                             <div>
-                                              <label className="font-body text-xs text-purple-500 font-600 mb-2 block">{t(lang,'admin_stars_label')}</label>
-                                              <StarPicker value={editStars} onChange={setEditStars} />
+                                              <span className="admin-content__field-label block">{t(lang,'admin_stars_label').replace('⭐ ', '')}</span>
+                                              <StarPicker value={editStars} onChange={setEditStars} label={t(lang, 'admin_stars_label').replace('⭐ ', '')} />
                                             </div>
                                           )}
-                                          <div className="flex gap-2">
-                                            <button onClick={() => saveEdit(item.id, item.type)} disabled={contentSaving} className="btn-magic px-5 py-2 text-white text-sm font-display font-bold disabled:opacity-60">{contentSaving ? '...' : t(lang,'admin_save_changes')}</button>
-                                            <button onClick={() => setEditingId(null)} disabled={contentSaving} className="btn-outline px-5 py-2 text-sm font-display font-bold disabled:opacity-60">{t(lang,'admin_cancel_btn')}</button>
+                                          <div className="admin-content__actions">
+                                            <button onClick={() => saveEdit(item.id, item.type)} disabled={contentBusy} className="admin-content__button admin-content__button--primary">{contentSaving ? '...' : t(lang,'admin_save_changes')}</button>
+                                            <button onClick={() => setEditingId(null)} disabled={contentBusy} className="admin-content__button">{t(lang,'admin_cancel_btn')}</button>
                                           </div>
                                         </motion.div>
                                       )}
                                     </AnimatePresence>
                                   </div>
-                                ))}
-                              </div>
-                            </div>
+                                );
+                              })}
+                            </section>
                           );
                         })}
                       </div>
-
-                      {/* Add buttons */}
-                      {!showNewModule && !showNewExtra && (
-                        <div className="flex flex-col sm:flex-row gap-3">
-                          <button onClick={() => setShowNewModule(true)}
-                            className="flex-1 py-4 rounded-3xl border-2 border-dashed border-purple-200 text-purple-500 font-display font-bold hover:border-purple-400 hover:text-purple-700 hover:bg-purple-50 transition-all text-sm">
-                            {t(lang,'admin_add_module_btn')}
-                          </button>
-                          <button onClick={() => { setNewExtraType('grammar'); setNewExtraEmoji('📝'); setShowNewExtra(true); }}
-                            className="flex-1 py-4 rounded-3xl border-2 border-dashed border-yellow-200 text-yellow-600 font-display font-bold hover:border-yellow-400 hover:bg-yellow-50 transition-all text-sm">
-                            {t(lang,'admin_add_grammar_btn')}
-                          </button>
-                          <button onClick={() => { setNewExtraType('listening'); setNewExtraEmoji('🎧'); setShowNewExtra(true); }}
-                            className="flex-1 py-4 rounded-3xl border-2 border-dashed border-green-200 text-green-600 font-display font-bold hover:border-green-400 hover:bg-green-50 transition-all text-sm">
-                            {t(lang,'admin_add_listening_btn')}
-                          </button>
-                          <button onClick={() => { setNewExtraType('checkpoint'); setNewExtraEmoji('🏁'); setShowNewExtra(true); }}
-                            className="flex-1 py-4 rounded-3xl border-2 border-dashed border-orange-200 text-orange-600 font-display font-bold hover:border-orange-400 hover:bg-orange-50 transition-all text-sm">
-                            {t(lang,'admin_add_checkpoint_btn')}
-                          </button>
-                        </div>
-                      )}
-
-                      {/* New grammar/listening form */}
-                      <AnimatePresence>
-                        {showNewExtra && (
-                          <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }}
-                            className={`rounded-3xl p-6 border mt-4 ${
-                              newExtraType==='grammar' ? 'bg-gradient-to-br from-yellow-50 to-amber-50 border-yellow-200'
-                              : newExtraType==='listening' ? 'bg-gradient-to-br from-green-50 to-teal-50 border-green-200'
-                              : 'bg-gradient-to-br from-orange-50 to-amber-50 border-orange-200'
-                            }`}>
-                            <h4 className="font-display font-bold text-xl text-purple-700 mb-5">
-                              {newExtraType==='grammar' ? t(lang,'admin_new_grammar_title')
-                                : newExtraType==='listening' ? t(lang,'admin_new_listening_title')
-                                : t(lang,'admin_new_checkpoint_title')}
-                            </h4>
-                            <div className="mb-4">
-                              {renderContentTargetPicker(contentTargetText.title, contentTargetMode, setContentTargetMode, contentSelectedIds, setContentSelectedIds)}
-                            </div>
-                            <div className="bg-white rounded-2xl p-4 border border-purple-100 space-y-3">
-                              <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                  <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_title_label')}</label>
-                                  <input type="text" value={newExtraTitle} onChange={e => setNewExtraTitle(e.target.value)} className="input-magic text-sm py-2" />
-                                </div>
-                                <div>
-                                  <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_emoji_label')}</label>
-                                  <input type="text" value={newExtraEmoji} onChange={e => setNewExtraEmoji(e.target.value)} className="input-magic text-sm py-2" maxLength={4} />
-                                </div>
-                              </div>
-                              <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                  <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_date_label')}</label>
-                                  <input type="date" value={newExtraSchedDate} onChange={e => setNewExtraSchedDate(e.target.value)} className="input-magic text-sm py-2" />
-                                </div>
-                                <div>
-                                  <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_time_label')}</label>
-                                  <input type="time" value={newExtraSchedTime} onChange={e => setNewExtraSchedTime(e.target.value)} className="input-magic text-sm py-2" />
-                                </div>
-                              </div>
-                              <div>
-                                <label className="font-body text-xs text-purple-500 font-600 mb-2 block">
-                                  {newExtraType==='listening' ? t(lang,'admin_file_audio_label') : t(lang,'admin_file_label')}
-                                </label>
-                                <div className="space-y-2">
-                                  <FileBtn id="extra-file-upload"
-                                    accept={newExtraType==='listening'?'audio/*,image/*,application/pdf':'image/*,application/pdf,.doc,.docx'}
-                                    label={newExtraType==='listening' ? t(lang,'admin_attach_audio_btn') : t(lang,'admin_attach_btn')}
-                                    onFile={(d,n) => { setNewExtraFile(d); setNewExtraFileName(n); }} />
-                                  {newExtraFileName && (
-                                    <div className="flex items-center gap-2 bg-green-50 rounded-xl px-3 py-1.5">
-                                      <span className="text-green-500 text-xs">✅</span>
-                                      <span className="font-body text-xs text-green-700 truncate">{newExtraFileName}</span>
-                                      <button onClick={() => { setNewExtraFile(''); setNewExtraFileName(''); }} className="text-red-400 ml-auto text-xs">×</button>
-                                    </div>
-                                  )}
-                                </div>
-                                <input type="url" value={newExtraLink} onChange={e => setNewExtraLink(e.target.value)} placeholder={`🔗 ${linkLabel}`}
-                                  className="input-magic text-sm py-2 mt-2" />
-                              </div>
-                            </div>
-                            <div className="flex gap-3 mt-4">
-                              <button onClick={addExtra} disabled={contentSaving} className="btn-magic px-6 py-3 text-white font-display font-bold disabled:opacity-60">{contentSaving ? '...' : t(lang,'admin_add_btn')}</button>
-                              <button onClick={() => setShowNewExtra(false)} disabled={contentSaving} className="btn-outline px-6 py-3 font-display font-bold disabled:opacity-60">{t(lang,'admin_cancel_btn')}</button>
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-
-                      {/* New module form */}
-                      <AnimatePresence>
-                        {showNewModule && (
-                          <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }}
-                            className="bg-gradient-to-br from-pink-50 to-purple-50 rounded-3xl p-6 border border-pink-200 mt-4">
-                            <h4 className="font-display font-bold text-xl text-purple-700 mb-5">{t(lang,'admin_new_module_title')}</h4>
-                            <div className="mb-4">
-                              {renderContentTargetPicker(contentTargetText.title, contentTargetMode, setContentTargetMode, contentSelectedIds, setContentSelectedIds)}
-                            </div>
-                            {(['lesson','homework','practice'] as const).map(type => {
-                              const icons = { lesson:'📚', homework:'✏️', practice:'🎮' };
-                              const labelKey = { lesson:'admin_lesson' as const, homework:'admin_homework' as const, practice:'admin_practice' as const };
-                              return (
-                                <div key={type} className="bg-white rounded-2xl p-4 mb-4 border border-purple-100">
-                                  <h5 className="font-display font-bold text-purple-600 mb-3">{icons[type]} {t(lang, labelKey[type])}</h5>
-                                  <div className="grid grid-cols-2 gap-3 mb-3">
-                                    <div>
-                                      <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_title_label')}</label>
-                                      <input type="text" value={newModTitle[type]} onChange={e => setNewModTitle(p => ({ ...p, [type]:e.target.value }))} className="input-magic text-sm py-2" />
-                                    </div>
-                                    <div>
-                                      <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_emoji_label')}</label>
-                                      <input type="text" value={newModEmoji[type]} onChange={e => setNewModEmoji(p => ({ ...p, [type]:e.target.value }))} className="input-magic text-sm py-2" maxLength={4} />
-                                    </div>
-                                  </div>
-                                  {type === 'homework' && (
-                                    <div className="mb-3">
-                                      <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_due_label')}</label>
-                                      <input type="date" value={newModDue} onChange={e => setNewModDue(e.target.value)} className="input-magic text-sm py-2" />
-                                    </div>
-                                  )}
-                                  <div className="grid grid-cols-2 gap-3 mb-3">
-                                    <div>
-                                      <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_date_label')}</label>
-                                      <input type="date"
-                                        value={type==='lesson'?newModSchedLesson.date:type==='practice'?newModSchedPractice.date:newModSchedHW.date}
-                                        onChange={e => { if(type==='lesson') setNewModSchedLesson(p=>({...p,date:e.target.value})); else if(type==='practice') setNewModSchedPractice(p=>({...p,date:e.target.value})); else setNewModSchedHW(p=>({...p,date:e.target.value})); }}
-                                        className="input-magic text-sm py-2" />
-                                    </div>
-                                    <div>
-                                      <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_time_label')}</label>
-                                      <input type="time"
-                                        value={type==='lesson'?newModSchedLesson.time:type==='practice'?newModSchedPractice.time:newModSchedHW.time}
-                                        onChange={e => { if(type==='lesson') setNewModSchedLesson(p=>({...p,time:e.target.value})); else if(type==='practice') setNewModSchedPractice(p=>({...p,time:e.target.value})); else setNewModSchedHW(p=>({...p,time:e.target.value})); }}
-                                        className="input-magic text-sm py-2" />
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <label className="font-body text-xs text-purple-500 font-600 mb-2 block">{t(lang,'admin_file_label')}</label>
-                                    <div className="space-y-2">
-                                      <FileBtn id={`new-mod-${type}-${contentUserId}`}
-                                        accept="image/*,application/pdf,.doc,.docx,.ppt,.pptx,audio/*"
-                                        label={t(lang,'admin_attach_btn')}
-                                        onFile={(d,n) => { setNewModFile(p=>({...p,[type]:d})); setNewModFileName(p=>({...p,[type]:n})); }} />
-                                      {newModFileName[type] && (
-                                        <div className="flex items-center gap-2 bg-green-50 rounded-xl px-3 py-1.5">
-                                          <span className="text-green-500 text-xs">✅</span>
-                                          <span className="font-body text-xs text-green-700 truncate">{newModFileName[type]}</span>
-                                        </div>
-                                      )}
-                                    </div>
-                                    <input type="url" value={newModLink[type]} onChange={e => setNewModLink(p => ({ ...p, [type]: e.target.value }))} placeholder={`🔗 ${linkLabel}`}
-                                      className="input-magic text-sm py-2 mt-2" />
-                                  </div>
-                                </div>
-                              );
-                            })}
-                            <div className="flex gap-3 mt-4">
-                              <button onClick={addModule} disabled={contentSaving} className="btn-magic px-6 py-3 text-white font-display font-bold disabled:opacity-60">{contentSaving ? '...' : t(lang,'admin_create_module')}</button>
-                              <button onClick={() => setShowNewModule(false)} disabled={contentSaving} className="btn-outline px-6 py-3 font-display font-bold disabled:opacity-60">{t(lang,'admin_cancel_btn')}</button>
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </motion.div>
-                  </AnimatePresence>
+                    )}
+                  </>
                 )}
               </div>
 
-              {/* All students overview */}
               {users.length > 0 && (
-                <div className="glass rounded-3xl p-6">
-                  <h3 className="font-display font-bold text-lg text-purple-700 mb-4">{t(lang,'admin_all_students')}</h3>
-                  <div className="space-y-3">
-                    {users.map(u => {
-                      const items = ensureStudentContent(u.id);
-                      const unlocked = items.filter(i => i.unlocked).length;
-                      const { avg } = getStudentRating(u.id);
+                <section className="admin-content__panel admin-content__directory" aria-labelledby="admin-content-directory-heading">
+                  <h2 id="admin-content-directory-heading" className="admin-content__heading">{t(lang, 'admin_all_students').replace('📋 ', '')}</h2>
+                  <ul className="admin-content__directory-list">
+                    {users.map(user => {
+                      const items = user.id === contentUserId ? contentItems : ensureStudentContent(user.id);
+                      const unlocked = items.filter(item => item.unlocked).length;
+                      const { avg } = getStudentRating(user.id);
                       return (
-                        <div key={u.id} className="flex items-center gap-3 p-3 bg-white/60 rounded-2xl">
-                          <UserAvatar user={u} size="sm" />
-                          <div className="flex-1 min-w-0">
-                            <div className="font-body font-600 text-purple-700 text-sm">{u.name}</div>
-                            <div className="font-body text-xs text-purple-400">{unlocked}/{items.length} {t(lang,'admin_unlocked_of')}{avg>0?` · ⭐ ${avg}`:''}</div>
+                        <li key={user.id} className="admin-content__directory-row" data-selected={user.id === contentUserId}>
+                          <UserAvatar user={user} />
+                          <div className="admin-content__directory-person">
+                            <strong>{user.name}</strong>
+                            <small>
+                              {items.length ? `${unlocked}/${items.length} ${t(lang, 'admin_unlocked_of')}` : user.email}
+                              {items.length > 0 && avg > 0 && (
+                                <> · <span className="admin-content__directory-rating">
+                                  <Star size={12} className="admin-content__rating-star" aria-hidden="true" />{avg}
+                                </span></>
+                              )}
+                            </small>
                           </div>
-                          <div className="flex gap-2">
-                            <button onClick={() => { setContentUserId(u.id); setEditingId(null); }}
-                              className="text-xs bg-purple-100 text-purple-600 hover:bg-purple-200 px-3 py-1.5 rounded-xl font-body font-600 transition-colors">
-                              {t(lang,'admin_edit_btn')}
-                            </button>
-                            <button onClick={() => setProfileTarget(u)}
-                              className="text-xs bg-pink-100 text-pink-600 hover:bg-pink-200 px-3 py-1.5 rounded-xl font-body font-600 transition-colors">
-                              {t(lang,'admin_profile_btn')}
-                            </button>
-                          </div>
-                        </div>
+                          <button type="button" disabled={contentBusy} onClick={() => openStudentContent(user.id)} className="admin-content__button">
+                            <Pencil size={13} aria-hidden="true" />{t(lang, 'admin_edit_btn').replace('✏️ ', '')}
+                          </button>
+                          <button type="button" onClick={() => setProfileTarget(user)} className="admin-content__button">
+                            <Eye size={14} aria-hidden="true" />{t(lang, 'admin_profile_btn').replace('👁️ ', '')}
+                          </button>
+                        </li>
                       );
                     })}
-                  </div>
-                </div>
+                  </ul>
+                </section>
               )}
             </motion.div>
           )}
 
           {/* ===== SCHEDULE ===== */}
           {activeSection === 'schedule' && (
-            <motion.div key="schedule" initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-20 }}>
-              <TeacherLessonPlanner lang={lang} users={users} onToast={showToast} />
-              <div className="glass rounded-3xl p-6 mb-6">
-                <h3 className="font-display font-bold text-xl text-purple-700 mb-1">{t(lang,'admin_schedule_title')}</h3>
-                <p className="font-body text-sm text-purple-400 mb-6">{t(lang,'admin_schedule_desc')}</p>
-                <div className="mb-6">
-                  <label className="font-body font-600 text-purple-600 text-sm mb-2 block">{t(lang,'admin_select_student')}</label>
-                  <Select value={schedUserId || undefined} onValueChange={v => setSchedUserId(v)}>
-                    <SelectTrigger className="input-magic h-auto"><SelectValue placeholder={`— ${t(lang,'admin_select_student')} —`} /></SelectTrigger>
-                    <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95 backdrop-blur">
-                      {users.map(u => <SelectItem key={u.id} value={u.id} className="rounded-xl font-body">{u.name} ({u.email})</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {schedUserId && (
-                  <AnimatePresence>
-                    <motion.div initial={{ opacity:0, y:10 }} animate={{ opacity:1, y:0 }}>
-                      {(() => {
-                        const upcoming = slots.filter(s => !s.isConducted);
-                        const conducted = slots.filter(s => s.isConducted);
-                        const renderRow = (slot: ScheduleSlot, i: number) => (
-                          <motion.div key={slot.id} initial={{ opacity:0, x:-20 }} animate={{ opacity:1, x:0 }} transition={{ delay:i*0.05 }}
-                            className={`flex flex-col sm:flex-row gap-3 p-4 rounded-2xl border ${slot.isConducted ? 'bg-green-50/70 border-green-200' : 'bg-white/70 border-purple-100'}`}>
-                            <div className="flex items-center sm:items-end pt-1 sm:pt-0">
-                              <label className="inline-flex items-center gap-2 cursor-pointer select-none" title={t(lang,'sched_conducted_label')}>
-                                <input type="checkbox" checked={slot.isConducted} onChange={() => toggleConducted(slot)}
-                                  className="w-5 h-5 accent-green-500 cursor-pointer" />
-                                <span className="font-body text-xs text-purple-500 sm:hidden">{t(lang,'sched_conducted_label')}</span>
-                              </label>
-                            </div>
-                            <div className="flex-1">
-                              <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_day')}</label>
-                              <Select value={slot.day} onValueChange={v => updateSlot(slot.id,'day',v)}>
-                                <SelectTrigger className="input-magic h-auto text-sm py-2"><SelectValue /></SelectTrigger>
-                                <SelectContent className="rounded-2xl border-2 border-purple-200 bg-white/95 backdrop-blur">
-                                  {DAYS_EN.map(d => <SelectItem key={d} value={d} className="rounded-xl font-body">{d}</SelectItem>)}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <div className="w-full sm:w-32">
-                              <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_time')}</label>
-                              <input type="time" value={slot.time} onChange={e => updateSlot(slot.id,'time',e.target.value)} className="input-magic text-sm py-2" />
-                            </div>
-                            <div className="flex-1">
-                              <label className="font-body text-xs text-purple-500 font-600 mb-1 block">{t(lang,'admin_topic')}</label>
-                              <input type="text" value={slot.topic} onChange={e => updateSlot(slot.id,'topic',e.target.value)} placeholder="Colors & Shapes" className="input-magic text-sm py-2" />
-                            </div>
-                            <div className="flex items-end">
-                              <button onClick={() => setSlotDeleteTarget(slot)} className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-xl text-sm font-body font-600 transition-colors">{t(lang,'admin_remove')}</button>
-                            </div>
-                          </motion.div>
-                        );
-                        return (
-                          <>
-                            <div className="mb-5">
-                              <h4 className="font-display font-bold text-purple-700 mb-2">📅 {t(lang,'sched_upcoming')} <span className="text-xs text-purple-400 font-body font-600">({upcoming.length})</span></h4>
-                              <div className="space-y-3">
-                                {upcoming.length === 0 && (
-                                  <div className="text-center py-6 bg-purple-50 rounded-2xl">
-                                    <p className="font-body text-purple-400 text-sm">{t(lang,'admin_no_slots')}</p>
-                                  </div>
-                                )}
-                                {upcoming.map((s, i) => renderRow(s, i))}
-                              </div>
-                            </div>
-                            {conducted.length > 0 && (
-                              <details className="mb-4 group" open>
-                                <summary className="cursor-pointer list-none">
-                                  <h4 className="font-display font-bold text-green-700 mb-2 inline-flex items-center gap-2">
-                                    <span className="transition-transform group-open:rotate-90">▶</span>
-                                    ✅ {t(lang,'sched_conducted')} <span className="text-xs text-green-500 font-body font-600">({conducted.length})</span>
-                                  </h4>
-                                </summary>
-                                <div className="space-y-3 mt-2">
-                                  {conducted.map((s, i) => renderRow(s, i))}
-                                </div>
-                              </details>
-                            )}
-                          </>
-                        );
-                      })()}
-                      <div className="flex gap-3">
-                        <button onClick={addSlot} className="btn-outline px-5 py-2.5 text-sm font-display font-bold">{t(lang,'admin_add_slot')}</button>
-                        <button onClick={saveSchedule} className="btn-magic px-6 py-2.5 text-white text-sm font-display font-bold">{t(lang,'admin_save_schedule')}</button>
-                      </div>
-                    </motion.div>
-                  </AnimatePresence>
-                )}
-              </div>
-
-              {users.length > 0 && (
-                <div className="glass rounded-3xl p-6">
-                  <h3 className="font-display font-bold text-lg text-purple-700 mb-4">{t(lang,'admin_all_schedules')}</h3>
-                  <div className="space-y-3">
-                    {users.map(u => {
-                      const sched = getStudentSchedule(u.id);
-                      return (
-                        <div key={u.id} className="flex items-center gap-3 p-3 bg-white/60 rounded-2xl">
-                          <UserAvatar user={u} size="sm" />
-                          <div className="flex-1 min-w-0">
-                            <div className="font-body font-600 text-purple-700 text-sm">{u.name}</div>
-                            <div className="font-body text-xs text-purple-400">
-                              {sched.length===0 ? t(lang,'admin_sched_none') : `${sched.length} ${t(lang,'admin_lessons_count')}`}
-                            </div>
-                          </div>
-                          <button onClick={() => setSchedUserId(u.id)}
-                            className="text-xs bg-purple-100 text-purple-600 hover:bg-purple-200 px-3 py-1.5 rounded-xl font-body font-600 transition-colors">
-                            {t(lang,'admin_edit_btn')}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+            <motion.div key="schedule" className="admin-schedule" initial={{ opacity:0, y:12 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-12 }}>
+              <AdminSchedule lang={lang} users={users} onToast={showToast} revision={scheduleRevision} onChange={markScheduleChanged} />
             </motion.div>
           )}
 
           {activeSection === 'teacherReports' && (
-            <AdminTeacherReports lang={lang} users={users} />
+            <AdminTeacherReports key="teacher-reports" lang={lang} users={users} />
           )}
 
           {/* ===== TRIAL LESSONS ===== */}

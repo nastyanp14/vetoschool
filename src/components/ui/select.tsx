@@ -58,10 +58,54 @@ const SelectScrollDownButton = React.forwardRef<
 ));
 SelectScrollDownButton.displayName = SelectPrimitive.ScrollDownButton.displayName;
 
+const SelectHoverScrollButton = ({ direction, viewportRef }: {
+  direction: -1 | 1;
+  viewportRef: React.RefObject<HTMLDivElement>;
+}) => {
+  const frame = React.useRef<number | null>(null);
+  const stop = React.useCallback(() => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  }, []);
+  React.useEffect(() => stop, [stop]);
+
+  const start = (event: React.PointerEvent<HTMLDivElement>) => {
+    // Replace Radix's item-at-a-time interval with continuous pixel scrolling.
+    event.preventDefault();
+    if (event.type !== 'pointerdown' && event.pointerType === 'touch') return;
+    if (frame.current !== null || !viewportRef.current) return;
+    const button = event.currentTarget;
+    button.closest<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true });
+    let previous: number | null = null;
+    const scroll = (now: number) => {
+      const viewport = viewportRef.current;
+      if (!viewport || !button.isConnected) return stop();
+      const elapsed = previous === null ? 0 : Math.min(now - previous, 64);
+      previous = now;
+      const limit = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      viewport.scrollTop = Math.max(0, Math.min(limit, viewport.scrollTop + direction * elapsed * .12));
+      if ((direction < 0 && viewport.scrollTop <= 0) || (direction > 0 && viewport.scrollTop >= limit)) return stop();
+      frame.current = requestAnimationFrame(scroll);
+    };
+    frame.current = requestAnimationFrame(scroll);
+  };
+  const Button = direction < 0 ? SelectScrollUpButton : SelectScrollDownButton;
+  return <Button
+    onPointerEnter={start}
+    onPointerMove={start}
+    onPointerDown={start}
+    onPointerLeave={stop}
+    onPointerCancel={stop}
+    onPointerUp={event => { if (event.pointerType === 'touch') stop(); }}
+  />;
+};
+
 const SelectContent = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
->(({ className, children, position = "popper", ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content> & { smoothScroll?: boolean }
+>(({ className, children, position = "popper", smoothScroll = false, ...props }, ref) => {
+  const viewportRef = React.useRef<HTMLDivElement>(null);
+  return (
   <SelectPrimitive.Portal>
     <SelectPrimitive.Content
       ref={ref}
@@ -74,8 +118,9 @@ const SelectContent = React.forwardRef<
       position={position}
       {...props}
     >
-      <SelectScrollUpButton />
+      {smoothScroll ? <SelectHoverScrollButton direction={-1} viewportRef={viewportRef} /> : <SelectScrollUpButton />}
       <SelectPrimitive.Viewport
+        ref={viewportRef}
         className={cn(
           "p-1",
           position === "popper" &&
@@ -84,10 +129,11 @@ const SelectContent = React.forwardRef<
       >
         {children}
       </SelectPrimitive.Viewport>
-      <SelectScrollDownButton />
+      {smoothScroll ? <SelectHoverScrollButton direction={1} viewportRef={viewportRef} /> : <SelectScrollDownButton />}
     </SelectPrimitive.Content>
   </SelectPrimitive.Portal>
-));
+  );
+});
 SelectContent.displayName = SelectPrimitive.Content.displayName;
 
 const SelectLabel = React.forwardRef<

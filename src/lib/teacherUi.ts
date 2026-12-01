@@ -28,6 +28,57 @@ export function teacherDisplayName(teacher?: NameLike | null, lang: Lang = 'ru')
   return teacherFallback[lang];
 }
 
+const englishNameOverrides: Record<string, string> = {
+  'анастасия': 'Anastasiia',
+  'анастасія': 'Anastasiia',
+};
+const ukrainianNameOverrides: Record<string, string> = {
+  'анастасия': 'Анастасія',
+};
+const russianNameOverrides: Record<string, string> = {
+  'анастасія': 'Анастасия',
+};
+const englishCyrillic: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'zh', з: 'z', и: 'i', і: 'i', ї: 'yi', й: 'y',
+  к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch',
+  ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', 'ʼ': '', '’': '', "'": '',
+};
+
+function transliterateTeacherNamePart(value: string, lang: Lang) {
+  const key = value.trim().toLocaleLowerCase();
+  if (lang === 'en') {
+    if (englishNameOverrides[key]) return englishNameOverrides[key];
+    return [...value].map(char => {
+      const lower = char.toLocaleLowerCase();
+      const transliteration = englishCyrillic[lower];
+      if (transliteration === undefined) return char;
+      return char === char.toLocaleUpperCase() && char !== char.toLocaleLowerCase()
+        ? transliteration.charAt(0).toLocaleUpperCase() + transliteration.slice(1)
+        : transliteration;
+    }).join('');
+  }
+  if (lang === 'ua' && ukrainianNameOverrides[key]) return ukrainianNameOverrides[key];
+  if (lang === 'ru' && russianNameOverrides[key]) return russianNameOverrides[key];
+  if (lang === 'ua') return value
+    .replace(/ё/gi, match => match === 'Ё' ? 'ЬО' : 'ьо')
+    .replace(/ъ/gi, '')
+    .replace(/ы/gi, match => match === 'Ы' ? 'И' : 'и')
+    .replace(/э/gi, match => match === 'Э' ? 'Е' : 'е')
+    .replace(/ия$/i, match => match === 'ИЯ' ? 'ІЯ' : 'ія');
+  if (lang === 'ru') return value
+    .replace(/ґ/gi, match => match === 'Ґ' ? 'Г' : 'г')
+    .replace(/є/gi, match => match === 'Є' ? 'Е' : 'е')
+    .replace(/і/gi, match => match === 'І' ? 'И' : 'и')
+    .replace(/ї/gi, match => match === 'Ї' ? 'ЙИ' : 'йи');
+  return value;
+}
+
+export function teacherLocalizedDisplayName(teacher?: NameLike | null, lang: Lang = 'ru') {
+  const parts = [teacher?.firstName, teacher?.lastName].filter((part): part is string => Boolean(part?.trim()));
+  if (parts.length) return parts.map(part => transliterateTeacherNamePart(part, lang)).join(' ');
+  return teacherDisplayName(teacher, lang);
+}
+
 export function initialsFor(value?: string | null) {
   const cleaned = (value || '').trim();
   if (!cleaned) return 'T';

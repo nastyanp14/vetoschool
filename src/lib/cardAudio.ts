@@ -1,3 +1,4 @@
+import { cachedPrivateAssetUrl } from './privateAssetCache';
 import { supabase } from '@/integrations/supabase/client';
 import type { AudioContentType, AudioRequest } from '../../supabase/functions/_shared/audioCore';
 import {
@@ -351,7 +352,9 @@ export async function deleteLessonAudioBlock(lessonId: string, blockId: string) 
 
 export async function signedLessonAudioUrl(path: string, expiresIn = 3600) {
   if (/^(https?:|data:|blob:)/.test(path)) return path;
-  const { data, error } = await supabase.storage.from(LESSON_AUDIO_BUCKET).createSignedUrl(path, expiresIn);
-  if (error) return null;
-  return data.signedUrl;
+  return cachedPrivateAssetUrl(LESSON_AUDIO_BUCKET, path, expiresIn, async () => {
+    const { data, error } = await supabase.storage.from(LESSON_AUDIO_BUCKET).createSignedUrl(path, expiresIn);
+    if (error) return null;
+    return data.signedUrl;
+  });
 }

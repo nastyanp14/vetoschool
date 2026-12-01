@@ -32,7 +32,7 @@ export function TeacherStudentCard({
       }`}
     >
       <div className="flex items-center gap-3">
-        <TeacherAvatar name={student.name} size="md" />
+        <TeacherAvatar avatarId={student.avatarId} name={student.name} size="md" />
         <div className="min-w-0 flex-1">
           <div className="truncate font-body text-base font-800 text-purple-700">{student.name}</div>
           <div className="truncate font-body text-xs text-purple-400">{group}</div>

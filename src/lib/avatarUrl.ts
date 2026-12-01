@@ -1,13 +1,15 @@
+import { cachedPrivateAssetUrl } from './privateAssetCache';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 
 const AVATAR_BUCKET = 'avatars';
 const SIGNED_URL_TTL_SECONDS = 60 * 60;
-const cache = new Map<string, { url: string; expiresAt: number }>();
 
 function storagePathFromUrl(value?: string | null) {
   if (!value) return null;
   if (/^(data:|blob:)/.test(value)) return null;
+  // Bundled shop avatars are public site assets, not private storage paths.
+  if (value.startsWith('/') && !value.includes(`/storage/v1/object/`)) return null;
   const marker = `/${AVATAR_BUCKET}/`;
   const index = value.indexOf(marker);
   if (index === -1) return value.startsWith('http') ? null : value;
@@ -25,42 +27,37 @@ export async function resolveAvatarUrl(value?: string | null): Promise<string | 
   const path = storagePathFromUrl(value);
   if (!path) return value;
 
-  const cached = cache.get(path);
-  if (cached && cached.expiresAt > Date.now()) return cached.url;
-
-  const { data, error } = await supabase.storage
-    .from(AVATAR_BUCKET)
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
-  if (error || !data?.signedUrl) return null;
-
-  cache.set(path, { url: data.signedUrl, expiresAt: Date.now() + (SIGNED_URL_TTL_SECONDS - 60) * 1000 });
-  return data.signedUrl;
+  return cachedPrivateAssetUrl(AVATAR_BUCKET, path, SIGNED_URL_TTL_SECONDS, async () => {
+    const { data, error } = await supabase.storage.from(AVATAR_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+    return error || !data?.signedUrl ? null : data.signedUrl;
+  });
 }
 
 export function useAvatarUrl(value?: string | null) {
-  const [url, setUrl] = useState<string | null>(
-    value && /^(data:|blob:)/.test(value) ? value : null,
-  );
+  const [resolved, setResolved] = useState<{ value: string; url: string | null } | null>(null);
 
   useEffect(() => {
     let active = true;
     if (!value) {
-      setUrl(null);
+      setResolved(null);
       return () => {
         active = false;
       };
     }
     resolveAvatarUrl(value)
       .then(resolved => {
-        if (active) setUrl(resolved);
+        if (active) setResolved({ value, url: resolved });
       })
       .catch(() => {
-        if (active) setUrl(null);
+        if (active) setResolved({ value, url: null });
       });
     return () => {
       active = false;
     };
   }, [value]);
 
-  return url;
+  // Never show the previous person's photo while a new private URL resolves.
+  if (!value) return null;
+  if (!storagePathFromUrl(value)) return value;
+  return resolved?.value === value ? resolved.url : null;
 }

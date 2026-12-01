@@ -1,0 +1,60 @@
+.refund-modal__overlay { position: fixed; inset: 0; z-index: 90; }
+.refund-modal { position: fixed; top: 50%; left: 50%; z-index: 91; display: flex; flex-direction: column; width: min(580px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 20px 8px; overflow: hidden; transform: translate(-50%, -50%); border: 1px solid var(--su-line); border-radius: 28px; background: #fffaff; box-shadow: 0 24px 80px #32184d26; }
+.refund-modal > form { min-height: 0; padding: 8px 20px; overflow-y: auto; overscroll-behavior: contain; }
+.refund-modal__header { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: 4px; margin-bottom: 24px; text-align: left; }
+.refund-modal__header > :is(p, h2) { min-width: 0; margin: 0; padding: 0; text-indent: 0; }
+.refund-modal__eyebrow { color: var(--su-muted); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.refund-modal__title { margin: 0; color: var(--su-ink); font: 700 26px/1.25 'Fredoka', 'Nunito', sans-serif; overflow-wrap: anywhere; }
+.refund-modal__payment { padding: 18px 20px; border: 1px solid var(--su-line); border-radius: 22px; background: #fff; }
+.refund-modal__details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; margin: 0; }
+.refund-modal__details > div { min-width: 0; }
+.refund-modal__details dt, .refund-modal__id > span { display: block; margin-bottom: 5px; color: var(--su-muted); font-size: 11px; font-weight: 600; }
+.refund-modal__details dd { margin: 0; color: var(--su-ink); font-size: 13px; font-weight: 800; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.refund-modal__id { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--su-line); }
+.refund-modal__id code { display: block; color: var(--su-muted); font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.refund-modal__available { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 22px; padding: 16px 20px; border: 1px solid var(--su-line); border-radius: 20px; background: var(--su-soft); }
+.refund-modal__available > span { color: var(--su-ink); font-size: 12px; }
+.refund-modal__available strong { color: var(--su-ink); font: 600 27px/1.25 'Fredoka', 'Nunito', sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.refund-modal__types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.refund-modal__type { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 12px 16px; border: 1px solid var(--su-line); border-radius: 16px; background: #fff; color: var(--su-muted); font-size: 12px; font-weight: 800; cursor: pointer; transition: border-color 180ms, background-color 180ms; }
+.refund-modal__type[data-selected='true'] { border-color: #bf95dc; background: var(--su-soft); color: var(--su-ink); }
+.refund-modal__type input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.refund-modal__type:has(input:focus-visible) { outline: 3px solid #bd8fe6; outline-offset: 3px; }
+.refund-modal__radio { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border: 1px solid var(--su-line); border-radius: 50%; }
+.refund-modal__type[data-selected='true'] .refund-modal__radio { border-color: var(--su-accent); background: var(--su-accent); color: #fff; }
+.refund-modal__field { margin-top: 20px; }
+.refund-modal__field > label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 4px 8px; color: var(--su-ink); font-size: 12px; font-weight: 800; }
+.refund-modal__field > label span { color: var(--su-muted); font-size: 10px; font-weight: 600; }
+.refund-modal__field textarea, .refund-modal__amount { display: block; width: 100%; border: 1px solid var(--su-line); border-radius: 18px; outline: none; background: #fff; color: var(--su-ink); transition: border-color 180ms, box-shadow 180ms; }
+.refund-modal__field textarea { min-height: 96px; padding: 14px 16px; resize: vertical; font: 600 13px/1.6 'Nunito', sans-serif; }
+.refund-modal__field textarea::placeholder { color: var(--su-muted); opacity: 1; }
+.refund-modal__field textarea:focus, .refund-modal__amount:focus-within { border-color: #b586df; box-shadow: 0 0 0 3px #a56be01f; }
+.refund-modal__amount { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.refund-modal__amount input { width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--su-ink); font: 600 28px/1.3 'Fredoka', 'Nunito', sans-serif; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.refund-modal__amount input::-webkit-inner-spin-button, .refund-modal__amount input::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
+.refund-modal__amount > span { flex: none; padding: 6px 10px; border: 1px solid var(--su-line); border-radius: 10px; background: var(--su-soft); color: var(--su-muted); font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+.refund-modal__note { display: flex; align-items: flex-start; gap: 9px; margin: 16px 2px 22px; color: var(--su-muted); font-size: 11px; line-height: 1.65; }
+.refund-modal__note svg { flex: none; margin-top: 2px; }
+.refund-modal__actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 20px; border-top: 1px solid var(--su-line); }
+.refund-modal__cancel { min-height: 46px; padding: 10px 22px; border: 1px solid rgba(160, 108, 218, .28); border-radius: 999px; background: transparent; color: var(--su-muted); font-size: 12px; font-weight: 700; }
+.refund-modal :is(button, input, textarea):disabled, .refund-modal__types:disabled { opacity: .5; cursor: not-allowed; }
+
+html.dark .refund-modal { background: #29173f; box-shadow: 0 24px 80px #06011266; }
+html.dark .refund-modal__payment, html.dark .refund-modal__type, html.dark .refund-modal__field textarea, html.dark .refund-modal__amount { background: #231334; color-scheme: dark; }
+html.dark .refund-modal__type[data-selected='true'] { border-color: #9871b9; background: var(--su-soft); }
+html.dark .refund-modal__cancel { border-color: rgba(190, 146, 236, .3); }
+@media (hover: hover) {
+  .refund-modal__type:hover { border-color: #bf95dc; }
+  .refund-modal__cancel:hover:not(:disabled) { background: rgba(233, 215, 255, .62); color: #5f1da8; }
+  html.dark .refund-modal__cancel:hover:not(:disabled) { background: rgba(137, 83, 191, .28); color: #faf3ff; }
+}
+@media (max-width: 480px) {
+  .refund-modal { padding: 16px 6px; border-radius: 24px; }
+  .refund-modal > form { padding: 4px 14px; }
+  .refund-modal__title { font-size: 22px; }
+  .refund-modal__payment { padding: 16px; }
+  .refund-modal__details { gap: 16px; }
+  .refund-modal__types { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .refund-modal__actions > button { flex: 1; padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .refund-modal :is(button, textarea, .refund-modal__type, .refund-modal__amount) { transition: none; } }

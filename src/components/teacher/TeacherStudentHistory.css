@@ -1,0 +1,55 @@
+.teacher-student-history {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px;
+  min-width: 0;
+}
+.teacher-student-history > section { min-width: 0; }
+.teacher-student-history__list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.teacher-student-history .teacher-student-history__card {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 14px;
+  width: 100%;
+  min-height: 118px;
+  padding: 18px;
+  text-align: left;
+  font-family: inherit;
+}
+.teacher-student-history .teacher-student-history__lesson { grid-template-columns: 48px minmax(0, 1fr) auto 17px; cursor: pointer; transition: border-color 180ms, box-shadow 180ms; }
+.teacher-student-history__icon { display: grid; place-items: center; width: 48px; height: 54px; border: 1px solid #ead5fc; border-radius: 16px; background: linear-gradient(145deg, #f4ddfa, #e8e0ff); color: #8d45c9; }
+.teacher-student-history__copy { display: grid; gap: 6px; min-width: 0; }
+.teacher-student-history__title { display: block; margin: 0; color: var(--ss-ink); font-family: 'Fredoka', 'Nunito', sans-serif; font-size: 18px; font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; }
+.teacher-student-history__meta { display: flex; align-items: flex-start; gap: 6px; color: var(--ss-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.teacher-student-history__meta svg { flex-shrink: 0; margin-top: 2px; }
+.teacher-student-history__rating { align-items: center; gap: 3px; min-height: 18px; line-height: 1; }
+.teacher-student-history__rating-star { display: block; flex-shrink: 0; width: 18px; height: 16px; margin-right: -2px; object-fit: contain; transform: translateY(-1px); }
+.teacher-student-history__meta strong { color: var(--ss-ink); font-weight: 800; }
+.teacher-student-history__arrow { color: var(--ss-muted); }
+.teacher-student-history__status[data-status='Completed'], .teacher-student-history__status[data-status='Reviewed'] { background: #e0f7ed; color: #249777; }
+.teacher-student-history__status[data-status='Ready'], .teacher-student-history__status[data-status='In Progress'] { background: #dcf7ed; color: #249777; }
+.teacher-student-history__status[data-status='Needs Review'], .teacher-student-history__status[data-status='Rescheduled'], .teacher-student-history__status[data-status='Late'] { background: #fff0db; color: #a27229; }
+.teacher-student-history__status[data-status='Cancelled'], .teacher-student-history__status[data-status='Revision Requested'] { background: #fce5ef; color: #bb6588; }
+.teacher-student-history__card[data-status='Completed'] .teacher-student-history__icon, .teacher-student-history__card[data-status='Reviewed'] .teacher-student-history__icon { border-color: #d0efe4; background: linear-gradient(145deg, #e4faf0, #d7f3ec); color: #219e7a; }
+.teacher-student-history__card:is([data-status='Needs Review'], [data-status='Late']) .teacher-student-history__icon { border-color: #f4dfbd; background: linear-gradient(145deg, #fff5df, #ffebd1); color: #a27229; }
+.teacher-student-history__card[data-status='Revision Requested'] .teacher-student-history__icon { border-color: #f4d4e2; background: linear-gradient(145deg, #ffedf4, #f9deeb); color: #bb6588; }
+.teacher-student-history__empty { padding: 30px 16px; color: var(--ss-muted); font-size: 13px; text-align: center; }
+.dark .teacher-student-history__icon { border-color: #a76dc344; background: linear-gradient(145deg, #57356a, #41316a); color: #ead3ff; }
+.dark .teacher-student-history__card[data-status='Completed'] .teacher-student-history__icon, .dark .teacher-student-history__card[data-status='Reviewed'] .teacher-student-history__icon { border-color: #58b99844; background: linear-gradient(145deg, #214f48, #203c3a); color: #93e6c8; }
+.dark .teacher-student-history__card:is([data-status='Needs Review'], [data-status='Late']) .teacher-student-history__icon { border-color: #c99a5144; background: linear-gradient(145deg, #57462e, #453627); color: #f2d59f; }
+.dark .teacher-student-history__card[data-status='Revision Requested'] .teacher-student-history__icon { border-color: #cd83a244; background: linear-gradient(145deg, #5e394d, #482c40); color: #f1bad1; }
+.dark .teacher-student-history__status:is([data-status='Completed'], [data-status='Reviewed'], [data-status='Ready'], [data-status='In Progress']) { background: #224a40; color: #94e4c3; }
+.dark .teacher-student-history__status:is([data-status='Needs Review'], [data-status='Rescheduled'], [data-status='Late']) { background: #52422b; color: #f2d59f; }
+.dark .teacher-student-history__status:is([data-status='Cancelled'], [data-status='Revision Requested']) { background: #573344; color: #f1bad1; }
+@media (hover: hover) { .teacher-student-history__lesson:hover { border-color: #d7b9f7; box-shadow: 0 6px 20px #a855f714; } }
+@media (max-width: 1200px) { .teacher-student-history { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 540px) {
+  .teacher-student-history { gap: 16px; }
+  .teacher-student-history .teacher-student-history__card { grid-template-columns: 40px minmax(0, 1fr); gap: 10px 12px; padding: 14px; }
+  .teacher-student-history__icon { width: 40px; height: 46px; border-radius: 14px; }
+  .teacher-student-history__title { font-size: 17px; }
+  .teacher-student-history__meta { font-size: 11px; }
+  .teacher-student-history__status { grid-column: 2; justify-self: start; }
+  .teacher-student-history__arrow { display: none; }
+}

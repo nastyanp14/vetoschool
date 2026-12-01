@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  BookOpen, CheckCircle2, ChevronDown, ChevronRight, FileText, Gamepad2,
-  Layers3, Mic, Plus, Save, Sparkles, Trash2, Upload, Users, X,
+  BookOpen, ChevronDown, ChevronRight, Gamepad2,
+  Layers3, Mic, Minus, Plus, Search, Star, Pencil, Check, Loader2, Trash2, Upload, Users, X,
 } from 'lucide-react';
 import {
   Workbook, Unit, Lesson, InteractiveTask,
@@ -16,7 +16,8 @@ import {
 import { MECHANICS, MechanicType, canReward, LessonKind } from '../lib/mechanics';
 import { Lang, t } from '../lib/i18n';
 import type { User } from '../lib/auth';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { UserPortrait } from './UserPortrait';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -26,21 +27,14 @@ import { toast } from 'sonner';
 import TheoryLessonEditor from './TheoryLessonEditor';
 import type { TheoryContent } from '../lib/theory';
 import { WorkbookAssetImage } from './WorkbookAssetImage';
+import { studioCopy } from './workbookStudioCopy';
+import FillBlanksEditor from './FillBlanksEditor';
+import './WorkbookBuilder.css';
+import './ConfirmActionModal.css';
+
+const WorkbookEmojiPicker = lazy(() => import('./WorkbookEmojiPicker'));
 
 const LESSON_KINDS: LessonKind[] = ['theory','class_task','homework','practice','checkpoint'];
-const FULL_MECHANICS: MechanicType[] = [
-  'matching',
-  'word_lego',
-  'fill_letters',
-  'anagram_unscramble',
-  'odd_one_out',
-  'category_sorting',
-  'cipher_decoder',
-  'word_search',
-  'speaking_practice',
-  'true_false',
-  'mini_shop',
-];
 const HIDDEN_MECHANICS: MechanicType[] = ['digital_coloring'];
 const DEFAULT_UNIT_EMOJI = '🏝️';
 
@@ -53,13 +47,10 @@ const workbookCopy = {
     pairLeft: 'элемент 1',
     pairRight: 'элемент 2',
     pairFullImage: 'Большая картинка',
-    pairFullHint: 'Старый формат: картинка нормального размера вместо текста.',
+    pairFullHint: 'Картинка вместо текста в задании.',
     pairMiniImage: 'Мини-картинка',
     pairMiniHint: 'Мини-картинка будет крупным прозрачным стикером рядом со словом.',
     addPair: 'добавить пару',
-    fillHint: 'Замените пропуски знаком',
-    fillHintSuffix: '(три подчёркивания).',
-    answersPerLine: 'Правильные ответы (по одному на строку):',
     anagramHint: 'Правильное слово или короткая фраза (ученик увидит буквы в перемешанном порядке).',
     oddHint: 'Добавьте варианты и отметьте один лишний.',
     option: 'Вариант',
@@ -69,7 +60,11 @@ const workbookCopy = {
     categoryName: 'Название категории',
     addCategory: 'добавить категорию',
     cipherHint: 'Слово будет зашифровано числами A1-Z26, ребёнок введёт ответ.',
-    wordSearchHint: 'Слова для поиска, каждое с новой строки.',
+    wordSearchHint: 'Слова для поиска',
+    wordSearchEntryHint: 'По одному слову в каждом поле. Enter — следующее слово.',
+    searchWord: 'Слово',
+    addSearchWord: 'Добавить слово',
+    removeSearchWord: 'Удалить слово',
     trueFalseHint: 'Добавьте утверждения и отметьте, какие из них верные.',
     statement: 'Утверждение',
     isTrue: 'Верно',
@@ -78,6 +73,8 @@ const workbookCopy = {
     itemName: 'Товар',
     itemPrice: 'Цена',
     targetTotal: 'Цель',
+    decreaseShopValue: 'Уменьшить',
+    increaseShopValue: 'Увеличить',
     addItem: 'добавить товар',
     speakingHint: 'Создайте голосовое задание: повтор слова, чтение предложения, ответ на вопрос или свободное описание.',
     speakingMode: 'Тип голосового задания',
@@ -91,6 +88,9 @@ const workbookCopy = {
     speakingTarget: 'Ожидаемый ответ / фраза',
     speakingTargetHint: 'Можно оставить пустым для свободной речи. Для мягкой проверки лучше указать слово или фразу.',
     speakingSeconds: 'Время на ответ',
+    secondsUnit: 'сек',
+    decreaseSpeakingTime: 'Уменьшить время на ответ',
+    increaseSpeakingTime: 'Увеличить время на ответ',
     speakingImage: 'Картинка',
     speakingAudio: 'Аудио-пример',
     uploadAudio: 'Загрузить аудио',
@@ -103,9 +103,11 @@ const workbookCopy = {
     speakingAnimalPrompt: 'Что нужно описать',
     speakingKeywords: 'Ключевые слова для мягкой проверки',
     speakingTopic: 'Тема для рассказа',
-    speakingHiddenHint: 'Ответ не будет показан сразу. После первой попытки ребёнок увидит подсказку и сможет послушать пример.',
+    speakingHiddenHint: 'Ответ не будет показан сразу. Ребёнок может послушать пример и попробовать ещё раз.',
     removeAudio: 'Удалить аудио',
     fieldSize: 'Размер поля',
+    decreaseFieldSize: 'Уменьшить размер поля',
+    increaseFieldSize: 'Увеличить размер поля',
     dotsHint: 'Точки задаются в процентах: x слева направо, y сверху вниз.',
     addPoint: 'добавить точку',
     spotHint: 'Добавьте картинку и зоны, которые ребёнок должен найти.',
@@ -137,7 +139,7 @@ const workbookCopy = {
     lessonTitlePlaceholder: 'Название урока',
     lessonType: 'Тип урока',
     reward: 'Награда',
-    rewardUnavailable: '(недоступно для этого типа)',
+    rewardUnavailable: 'За теорию звёзды не начисляются',
     create: 'Создать',
     lessonDefault: 'Урок',
     lessonSaved: 'Урок сохранён',
@@ -168,13 +170,10 @@ const workbookCopy = {
     pairLeft: 'item 1',
     pairRight: 'item 2',
     pairFullImage: 'Large image',
-    pairFullHint: 'Old format: normal-size image instead of text.',
+    pairFullHint: 'An image in place of the task text.',
     pairMiniImage: 'Mini image',
     pairMiniHint: 'The mini image appears as a large transparent sticker next to the word.',
     addPair: 'add pair',
-    fillHint: 'Mark blanks with',
-    fillHintSuffix: '(three underscores).',
-    answersPerLine: 'Correct answers (one per line):',
     anagramHint: 'Correct word or short phrase (the student will see shuffled letters).',
     oddHint: 'Add options and mark the odd one out.',
     option: 'Option',
@@ -184,7 +183,11 @@ const workbookCopy = {
     categoryName: 'Category name',
     addCategory: 'add category',
     cipherHint: 'The word will be encoded as A1-Z26 numbers; the child types the answer.',
-    wordSearchHint: 'Words to find, one per line.',
+    wordSearchHint: 'Words to find',
+    wordSearchEntryHint: 'One word in each field. Press Enter for the next word.',
+    searchWord: 'Word',
+    addSearchWord: 'Add word',
+    removeSearchWord: 'Remove word',
     trueFalseHint: 'Add statements and mark which ones are true.',
     statement: 'Statement',
     isTrue: 'True',
@@ -193,6 +196,8 @@ const workbookCopy = {
     itemName: 'Item',
     itemPrice: 'Price',
     targetTotal: 'Target',
+    decreaseShopValue: 'Decrease',
+    increaseShopValue: 'Increase',
     addItem: 'add item',
     speakingHint: 'Create a voice task: word repeat, sentence reading, question answer, or free description.',
     speakingMode: 'Voice task type',
@@ -206,6 +211,9 @@ const workbookCopy = {
     speakingTarget: 'Expected answer / phrase',
     speakingTargetHint: 'Leave empty for free speaking. Add a word or phrase for softer pronunciation feedback.',
     speakingSeconds: 'Answer time',
+    secondsUnit: 'sec',
+    decreaseSpeakingTime: 'Decrease answer time',
+    increaseSpeakingTime: 'Increase answer time',
     speakingImage: 'Picture',
     speakingAudio: 'Audio example',
     uploadAudio: 'Upload audio',
@@ -218,9 +226,11 @@ const workbookCopy = {
     speakingAnimalPrompt: 'What to describe',
     speakingKeywords: 'Keywords for soft checking',
     speakingTopic: 'Speaking topic',
-    speakingHiddenHint: 'The answer is hidden at first. After one try, the child sees a hint and can listen to the example.',
+    speakingHiddenHint: 'The answer stays hidden at first. The child can listen to the example and try again.',
     removeAudio: 'Remove audio',
     fieldSize: 'Grid size',
+    decreaseFieldSize: 'Decrease grid size',
+    increaseFieldSize: 'Increase grid size',
     dotsHint: 'Points use percentages: x from left to right, y from top to bottom.',
     addPoint: 'add point',
     spotHint: 'Add an image and zones the child should find.',
@@ -252,7 +262,7 @@ const workbookCopy = {
     lessonTitlePlaceholder: 'Lesson title',
     lessonType: 'Lesson type',
     reward: 'Reward',
-    rewardUnavailable: '(unavailable for this type)',
+    rewardUnavailable: 'Theory lessons do not award stars',
     create: 'Create',
     lessonDefault: 'Lesson',
     lessonSaved: 'Lesson saved',
@@ -287,9 +297,6 @@ const workbookCopy = {
     pairMiniImage: 'Міні-картинка',
     pairMiniHint: 'Міні-картинка буде великим прозорим стікером поруч зі словом.',
     addPair: 'додати пару',
-    fillHint: 'Позначте пропуски знаком',
-    fillHintSuffix: '(три підкреслення).',
-    answersPerLine: 'Правильні відповіді (по одній у рядку):',
     anagramHint: 'Правильне слово або коротка фраза (учень побачить перемішані літери).',
     oddHint: 'Додайте варіанти та позначте один зайвий.',
     option: 'Варіант',
@@ -299,7 +306,11 @@ const workbookCopy = {
     categoryName: 'Назва категорії',
     addCategory: 'додати категорію',
     cipherHint: 'Слово буде зашифровано числами A1-Z26, дитина введе відповідь.',
-    wordSearchHint: 'Слова для пошуку, кожне з нового рядка.',
+    wordSearchHint: 'Слова для пошуку',
+    wordSearchEntryHint: 'По одному слову в кожному полі. Enter — наступне слово.',
+    searchWord: 'Слово',
+    addSearchWord: 'Додати слово',
+    removeSearchWord: 'Видалити слово',
     trueFalseHint: 'Додайте твердження та позначте, які з них правильні.',
     statement: 'Твердження',
     isTrue: 'Правильно',
@@ -308,6 +319,8 @@ const workbookCopy = {
     itemName: 'Товар',
     itemPrice: 'Ціна',
     targetTotal: 'Ціль',
+    decreaseShopValue: 'Зменшити',
+    increaseShopValue: 'Збільшити',
     addItem: 'додати товар',
     speakingHint: 'Створіть голосове завдання: повтор слова, читання речення, відповідь на запитання або вільний опис.',
     speakingMode: 'Тип голосового завдання',
@@ -321,6 +334,9 @@ const workbookCopy = {
     speakingTarget: 'Очікувана відповідь / фраза',
     speakingTargetHint: 'Можна залишити порожнім для вільного мовлення. Для мʼякої перевірки краще вказати слово або фразу.',
     speakingSeconds: 'Час на відповідь',
+    secondsUnit: 'сек',
+    decreaseSpeakingTime: 'Зменшити час на відповідь',
+    increaseSpeakingTime: 'Збільшити час на відповідь',
     speakingImage: 'Картинка',
     speakingAudio: 'Аудіо-приклад',
     uploadAudio: 'Завантажити аудіо',
@@ -333,9 +349,11 @@ const workbookCopy = {
     speakingAnimalPrompt: 'Що потрібно описати',
     speakingKeywords: 'Ключові слова для мʼякої перевірки',
     speakingTopic: 'Тема для розповіді',
-    speakingHiddenHint: 'Відповідь спочатку прихована. Після першої спроби дитина побачить підказку й зможе послухати приклад.',
+    speakingHiddenHint: 'Відповідь спочатку прихована. Дитина може послухати приклад і спробувати ще раз.',
     removeAudio: 'Видалити аудіо',
     fieldSize: 'Розмір поля',
+    decreaseFieldSize: 'Зменшити розмір поля',
+    increaseFieldSize: 'Збільшити розмір поля',
     dotsHint: 'Точки задаються у відсотках: x зліва направо, y згори вниз.',
     addPoint: 'додати точку',
     spotHint: 'Додайте картинку й зони, які дитина має знайти.',
@@ -367,7 +385,7 @@ const workbookCopy = {
     lessonTitlePlaceholder: 'Назва уроку',
     lessonType: 'Тип уроку',
     reward: 'Нагорода',
-    rewardUnavailable: '(недоступно для цього типу)',
+    rewardUnavailable: 'За теорію зірки не нараховуються',
     create: 'Створити',
     lessonDefault: 'Урок',
     lessonSaved: 'Урок збережено',
@@ -394,31 +412,31 @@ const workbookCopy = {
 
 const lessonKindCopy: Record<Lang, Record<LessonKind, string>> = {
   ru: {
-    theory: '📖 Теория',
-    class_task: '🧑‍🏫 Задание на уроке',
-    homework: '🏠 Домашка',
-    practice: '🎮 Практика',
-    grammar: '📝 Грамматика',
-    listening: '🎧 Аудирование',
-    checkpoint: '🏆 Контрольная',
+    theory: 'Теория',
+    class_task: 'Задание на уроке',
+    homework: 'Домашка',
+    practice: 'Практика',
+    grammar: 'Грамматика',
+    listening: 'Аудирование',
+    checkpoint: 'Контрольная',
   },
   en: {
-    theory: '📖 Theory',
-    class_task: '🧑‍🏫 Class task',
-    homework: '🏠 Homework',
-    practice: '🎮 Practice',
-    grammar: '📝 Grammar',
-    listening: '🎧 Listening',
-    checkpoint: '🏆 Checkpoint',
+    theory: 'Theory',
+    class_task: 'Class task',
+    homework: 'Homework',
+    practice: 'Practice',
+    grammar: 'Grammar',
+    listening: 'Listening',
+    checkpoint: 'Checkpoint',
   },
   ua: {
-    theory: '📖 Теорія',
-    class_task: '🧑‍🏫 Завдання на уроці',
-    homework: '🏠 Домашка',
-    practice: '🎮 Практика',
-    grammar: '📝 Граматика',
-    listening: '🎧 Аудіювання',
-    checkpoint: '🏆 Контрольна',
+    theory: 'Теорія',
+    class_task: 'Завдання на уроці',
+    homework: 'Домашка',
+    practice: 'Практика',
+    grammar: 'Граматика',
+    listening: 'Аудіювання',
+    checkpoint: 'Контрольна',
   },
 };
 
@@ -486,10 +504,41 @@ const sortUnits = (items: Unit[]) =>
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
-// ---------- Pretty pastel primary button ----------
-const primaryBtn = 'px-4 py-2 rounded-2xl bg-gradient-to-r from-pink-400 to-purple-500 text-white font-body font-800 text-sm shadow-lg shadow-pink-200/50 hover:-translate-y-0.5 transition disabled:opacity-50 disabled:cursor-not-allowed';
-const ghostBtn = 'px-4 py-2 rounded-2xl bg-white border border-purple-100 text-purple-600 font-body font-800 text-sm hover:bg-purple-50 transition';
-const dangerBtn = 'px-4 py-2 rounded-2xl bg-gradient-to-r from-rose-400 to-red-500 text-white font-body font-800 text-sm shadow-lg hover:-translate-y-0.5 transition';
+const primaryBtn = 'wb-button wb-button--primary';
+const ghostBtn = 'wb-button';
+
+function useUnsavedWarning(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+}
+
+function StudioSearch({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  return <label className="wb-search"><Search size={17} aria-hidden="true" /><input type="search" aria-label={label} placeholder={label} value={value} onChange={e => onChange(e.target.value)} /></label>;
+}
+
+function EditableName({ value, onSave, label, lang }: { value: string; onSave: (value: string) => Promise<unknown>; label: string; lang: Lang }) {
+  const ui = studioCopy(lang);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [busy, setBusy] = useState(false);
+  useUnsavedWarning(editing && draft !== value);
+  const save = async () => {
+    if (!draft.trim() || busy) return;
+    setBusy(true);
+    try { await onSave(draft.trim()); setEditing(false); }
+    catch (error) { toast.error(errorText(error, ui.error)); }
+    finally { setBusy(false); }
+  };
+  return editing ? <form className="wb-name-edit" onSubmit={e => { e.preventDefault(); void save(); }}>
+    <input autoFocus aria-label={label} value={draft} onChange={e => setDraft(e.target.value)} disabled={busy} />
+    <button className="wb-icon" type="submit" aria-label={ui.saveName} disabled={busy || !draft.trim()}><Check size={17} /></button>
+    <button className="wb-icon" type="button" aria-label={ui.cancel} disabled={busy} onClick={() => setEditing(false)}><X size={17} /></button>
+  </form> : <div className="wb-name"><h3>{value}</h3><button className="wb-icon" aria-label={`${ui.rename}: ${value}`} onClick={() => { setDraft(value); setEditing(true); }}><Pencil size={15} /></button></div>;
+}
 
 // ---------- Asset preview ----------
 function AssetImg({ path, className }: { path: string; className?: string }) {
@@ -497,21 +546,21 @@ function AssetImg({ path, className }: { path: string; className?: string }) {
 }
 
 // ---------- File upload ----------
-function UploadButton({ onUploaded, lang, label }: { onUploaded: (path: string) => void; lang: Lang; label?: string }) {
+function UploadButton({ onUploaded, lang, label, className = '', accept = 'image/*' }: { onUploaded: (path: string) => void; lang: Lang; label?: string; className?: string; accept?: string }) {
   const [busy, setBusy] = useState(false);
   const copy = c(lang);
   return (
-    <label className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs cursor-pointer transition ${busy ? 'bg-gray-200 text-gray-500' : 'bg-purple-100 text-purple-700 hover:bg-purple-200'}`}>
+    <label className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs cursor-pointer transition ${busy ? 'bg-gray-200 text-gray-500' : 'bg-purple-100 text-purple-700 hover:bg-purple-200'} ${className}`} data-uploading={busy} aria-busy={busy}>
       <Upload className="w-3 h-3" />
       {busy ? '…' : (label || copy.uploadPhoto)}
-      <input type="file" accept="image/*" className="hidden" disabled={busy}
+      <input type="file" accept={accept} className="hidden" disabled={busy}
         onChange={async e => {
           const f = e.target.files?.[0]; if (!f) return;
+          const input = e.currentTarget;
           setBusy(true);
-          const p = await uploadWorkbookAsset(f);
-          setBusy(false);
-          if (p) onUploaded(p);
-          e.target.value = '';
+          try { const path = await uploadWorkbookAsset(f); if (!path) throw new Error(studioCopy(lang).error); onUploaded(path); }
+          catch (error) { toast.error(errorText(error, studioCopy(lang).error)); }
+          finally { setBusy(false); input.value = ''; }
         }} />
     </label>
   );
@@ -522,16 +571,22 @@ function ConfirmDelete({ open, onOpenChange, title, description, onConfirm, lang
   open: boolean; onOpenChange: (v: boolean) => void; title: string; description: string; onConfirm: () => void | Promise<void>; lang: Lang;
 }) {
   const copy = c(lang);
+  const [busy, setBusy] = useState(false);
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="bg-gradient-to-br from-pink-50 via-white to-purple-50 border-2 border-purple-200 rounded-3xl shadow-2xl">
+    <AlertDialog open={open} onOpenChange={value => { if (!busy) onOpenChange(value); }}>
+      <AlertDialogContent className="wb-studio wb-dialog wb-confirm">
         <AlertDialogHeader>
           <AlertDialogTitle className="font-display text-2xl text-purple-800">{title}</AlertDialogTitle>
           <AlertDialogDescription className="font-body text-purple-500">{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="gap-2">
-          <AlertDialogCancel className={ghostBtn}>{copy.cancel}</AlertDialogCancel>
-          <AlertDialogAction className={dangerBtn} onClick={() => onConfirm()}>{copy.deleteYes}</AlertDialogAction>
+          <AlertDialogCancel disabled={busy} className="app-confirm-button admin-delete-modal__cancel">{copy.cancel}</AlertDialogCancel>
+          <AlertDialogAction disabled={busy} className="app-confirm-button app-delete-confirm" onClick={async event => {
+            event.preventDefault(); setBusy(true);
+            try { await onConfirm(); onOpenChange(false); }
+            catch (error) { toast.error(errorText(error, studioCopy(lang).error)); }
+            finally { setBusy(false); }
+          }}>{busy ? studioCopy(lang).saving : copy.deleteYes}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -541,7 +596,27 @@ function ConfirmDelete({ open, onOpenChange, title, description, onConfirm, lang
 // ---------- Pair editor ----------
 type Side = { text?: string; image?: string; miniImage?: string };
 type Pair = { left: Side; right: Side };
-function PairEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+type EditorPayload = SpeakingPayload & {
+  [key: string]: unknown;
+  pairs?: Pair[];
+  text?: string;
+  answers?: string[];
+  answer?: string;
+  items?: Array<{ text?: string; image?: string; is_odd?: boolean; name?: string; price?: number }>;
+  categories?: Array<{ name: string; image?: string; cardImage?: string; items: Side[] }>;
+  words?: string[];
+  size?: number;
+  points?: Array<{ x: number; y: number; order: number }>;
+  spots?: Array<{ x: number; y: number; r: number }>;
+  background_url?: string;
+  expected_count?: number;
+  palette?: Array<{ code: string; color: string }>;
+  regions?: Array<{ id: string; code: string; label?: string; x?: number; y?: number; size?: number }>;
+  statements?: Array<{ text: string; is_true: boolean; image?: string }>;
+  target_total?: number;
+};
+
+function PairEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   const pairs: Pair[] = payload?.pairs || [];
   const update = (next: Pair[]) => onChange({ ...payload, pairs: next });
@@ -552,73 +627,59 @@ function PairEditor({ payload, onChange, lang }: { payload: any; onChange: (p: a
   };
   return (
     <div className="space-y-2">
+      <p className="wb-help">{mechanicText(lang, 'matching').description}</p>
       {pairs.length === 0 && <p className="text-xs text-purple-400 italic">{copy.pairEmpty}</p>}
       <AnimatePresence initial={false}>
         {pairs.map((p, i) => (
           <motion.div key={i} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -12 }}
             className="grid gap-3 rounded-2xl border border-purple-100 bg-white p-3 shadow-sm lg:grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_2rem] lg:items-center">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-pink-100 to-purple-100 text-xs font-bold text-purple-600">{i+1}</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-pink-100 to-purple-100 text-xs font-bold text-purple-600">{i+1}</span>
             {(['left','right'] as const).map(side => (
               <div key={side} className="min-w-0 rounded-xl bg-purple-50/60 p-2">
                 <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="font-body text-[10px] font-900 uppercase tracking-wider text-purple-400">{side === 'left' ? 'A' : 'B'}</span>
+                  <span className="font-body text-[10px] font-900 uppercase tracking-wider text-purple-400">{side === 'left' ? copy.pairLeft : copy.pairRight}</span>
                 </div>
-                <input type="text" placeholder={side==='left' ? copy.pairLeft : copy.pairRight} value={p[side].text || ''}
+                <input type="text" aria-label={`${side === 'left' ? copy.pairLeft : copy.pairRight} ${i + 1}`} placeholder={side==='left' ? copy.pairLeft : copy.pairRight} value={p[side].text || ''}
                   onChange={e => setSide(i, side, { text: e.target.value })}
                   className="input-magic !py-1.5 !text-sm" />
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {p[side].image
                   ? <div className="relative flex items-center gap-2 rounded-xl border border-purple-100 bg-white px-2 py-1.5 shadow-sm" title={copy.pairFullHint}><AssetImg path={p[side].image!} className="h-12 w-14 rounded-lg object-contain" />
                       <span className="font-body text-xs font-800 text-purple-500">{copy.pairFullImage}</span>
-                      <button type="button" onClick={() => setSide(i, side, { image: undefined })} className="absolute -top-1 -right-1 bg-white rounded-full p-0.5 shadow"><X className="w-3 h-3 text-red-500"/></button>
+                      <button type="button" aria-label={`${copy.deletePhoto}: ${copy.pairFullImage}, ${side === 'left' ? copy.pairLeft : copy.pairRight} ${i + 1}`} onClick={() => setSide(i, side, { image: undefined })} className="wb-icon wb-pair-image-remove"><X size={14} aria-hidden="true" /></button>
                     </div>
-                  : <UploadButton lang={lang} label={copy.pairFullImage} onUploaded={path => setSide(i, side, { image: path })} />}
+                  : <UploadButton lang={lang} className="wb-pair-upload" label={copy.pairFullImage} onUploaded={path => setSide(i, side, { image: path })} />}
                   {p[side].miniImage
                   ? <div className="relative flex items-center gap-2 rounded-xl border border-purple-100 bg-white px-2 py-1.5 shadow-sm" title={copy.pairMiniHint}><AssetImg path={p[side].miniImage!} className="h-12 w-14 object-contain" />
                       <span className="font-body text-xs font-800 text-purple-500">{copy.pairMiniImage}</span>
-                      <button type="button" onClick={() => setSide(i, side, { miniImage: undefined })} className="absolute -top-1 -right-1 bg-white rounded-full p-0.5 shadow"><X className="w-3 h-3 text-red-500"/></button>
+                      <button type="button" aria-label={`${copy.deletePhoto}: ${copy.pairMiniImage}, ${side === 'left' ? copy.pairLeft : copy.pairRight} ${i + 1}`} onClick={() => setSide(i, side, { miniImage: undefined })} className="wb-icon wb-pair-image-remove"><X size={14} aria-hidden="true" /></button>
                     </div>
-                  : <UploadButton lang={lang} label={copy.pairMiniImage} onUploaded={path => setSide(i, side, { miniImage: path })} />}
+                  : <UploadButton lang={lang} className="wb-pair-upload" label={copy.pairMiniImage} onUploaded={path => setSide(i, side, { miniImage: path })} />}
                 </div>
               </div>
             ))}
-            <button onClick={() => removePair(i)} className="justify-self-end rounded-xl p-2 text-red-400 transition hover:bg-red-50 hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
+            <button onClick={() => removePair(i)} className="justify-self-end rounded-xl p-2 text-red-400 transition hover:bg-red-50 hover:text-red-600 wb-trash wb-task-trash"><Trash2 className="w-3.5 h-3.5" /></button>
           </motion.div>
         ))}
       </AnimatePresence>
-      <button onClick={addPair} className="inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200"><Plus className="w-3 h-3" /> {copy.addPair}</button>
+      <button onClick={addPair} className="wb-theory-add-word inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200"><Plus className="w-3 h-3" /> {copy.addPair}</button>
     </div>
   );
 }
 
-function FillEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
-  const copy = c(lang);
-  const text: string = payload?.text || '';
-  return (
-    <div className="space-y-2">
-      <p className="text-xs text-purple-500">{copy.fillHint} <b>___</b> {copy.fillHintSuffix}</p>
-      <textarea value={text} onChange={e => onChange({ ...payload, text: e.target.value })}
-        rows={4} className="input-magic w-full !text-sm" placeholder="I ___ a student. She ___ happy." />
-      <p className="text-xs text-purple-400">{copy.answersPerLine}</p>
-      <textarea value={(payload?.answers || []).join('\n')}
-        onChange={e => onChange({ ...payload, answers: e.target.value.split('\n').map(s=>s.trim()).filter(Boolean) })}
-        rows={3} className="input-magic w-full !text-sm font-mono" placeholder="am&#10;is" />
-    </div>
-  );
-}
-
-function AnagramEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function AnagramEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   return (
     <div>
       <p className="text-xs text-purple-500 mb-1">{copy.anagramHint}</p>
-      <input type="text" value={payload?.answer || ''} onChange={e => onChange({ ...payload, answer: e.target.value })}
+      <label className="wb-editor-label">{studioCopy(lang).answer}</label>
+      <input aria-label={studioCopy(lang).answer} type="text" value={payload?.answer || ''} onChange={e => onChange({ ...payload, answer: e.target.value })}
         className="input-magic w-full" placeholder="ELEPHANT" />
     </div>
   );
 }
 
-function OddOneOutEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function OddOneOutEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   const items: Array<{ text?: string; image?: string; is_odd?: boolean }> = payload?.items || [];
   const update = (next: typeof items) => onChange({ ...payload, items: next });
@@ -628,8 +689,8 @@ function OddOneOutEditor({ payload, onChange, lang }: { payload: any; onChange: 
     <div className="space-y-2">
       <p className="text-xs text-purple-500">{copy.oddHint}</p>
       {items.map((item, i) => (
-        <div key={i} className="flex items-center gap-2 rounded-2xl border border-purple-100 bg-white p-2">
-          <input type="radio" checked={!!item.is_odd} onChange={() => setOdd(i)} className="h-4 w-4 accent-pink-500" />
+        <div key={i} className="flex items-center gap-2 rounded-2xl border border-transparent bg-white p-2">
+          <input type="radio" checked={!!item.is_odd} onChange={() => setOdd(i)} aria-label={`${copy.oddHint} ${i + 1}`} className="h-4 w-4 accent-pink-500" />
           <input
             type="text"
             value={item.text || ''}
@@ -638,33 +699,34 @@ function OddOneOutEditor({ payload, onChange, lang }: { payload: any; onChange: 
             placeholder={`${copy.option} ${i + 1}`}
           />
           {item.image ? (
-            <div className="relative flex items-center gap-2 rounded-xl border border-purple-100 bg-white px-2 py-1.5 shadow-sm">
+            <div className="wb-odd-image-preview">
               <AssetImg path={item.image} className="h-12 w-14 object-contain" />
-              <span className="font-body text-xs font-800 text-purple-500">{copy.speakingImage}</span>
               <button
                 type="button"
+                aria-label={`${copy.deletePhoto}: ${copy.option} ${i + 1}`}
+                title={copy.deletePhoto}
                 onClick={() => update(items.map((it, idx) => idx === i ? { ...it, image: undefined } : it))}
-                className="absolute -right-1 -top-1 rounded-full bg-white p-0.5 shadow"
+                className="wb-icon wb-pair-image-remove"
               >
-                <X className="h-3 w-3 text-red-500" />
+                <X size={14} aria-hidden="true" />
               </button>
             </div>
           ) : (
-            <UploadButton lang={lang} label={copy.speakingImage} onUploaded={path => update(items.map((it, idx) => idx === i ? { ...it, image: path } : it))} />
+            <UploadButton lang={lang} className="wb-pair-upload" label={copy.speakingImage} onUploaded={path => update(items.map((it, idx) => idx === i ? { ...it, image: path } : it))} />
           )}
-          <button onClick={() => update(items.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50">
-            <Trash2 className="h-3.5 w-3.5" />
+          <button type="button" aria-label={`${studioCopy(lang).delete}: ${copy.option} ${i + 1}`} onClick={() => update(items.filter((_, idx) => idx !== i))} className="wb-icon wb-icon--danger wb-trash wb-task-trash">
+            <Trash2 size={16} />
           </button>
         </div>
       ))}
-      <button onClick={addItem} className="inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200">
+      <button onClick={addItem} className="wb-theory-add-word inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200">
         <Plus className="h-3 w-3" /> {copy.addOption}
       </button>
     </div>
   );
 }
 
-function CategorySortingEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function CategorySortingEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   const categories: Array<{ name: string; image?: string; cardImage?: string; items: Array<{ text?: string; image?: string }> }> = payload?.categories || [];
   const update = (next: typeof categories) => onChange({ ...payload, categories: next });
@@ -695,57 +757,47 @@ function CategorySortingEditor({ payload, onChange, lang }: { payload: any; onCh
               placeholder={copy.categoryName}
             />
             {cat.image ? (
-              <div className="relative h-10 w-10 overflow-hidden rounded-xl bg-white">
-                <AssetImg path={cat.image} className="h-full w-full object-contain p-1" />
+              <div className="wb-odd-image-preview">
+                <AssetImg path={cat.image} className="h-12 w-14 object-contain" />
                 <button
                   type="button"
+                  aria-label={`${copy.deletePhoto}: ${cat.name}`}
+                  title={copy.deletePhoto}
                   onClick={() => updateCategory(i, { ...cat, image: undefined })}
-                  className="absolute right-0 top-0 rounded-bl-lg bg-white/90 p-0.5"
+                  className="wb-icon wb-pair-image-remove"
                 >
-                  <X className="h-3 w-3 text-red-500" />
+                  <X size={14} aria-hidden="true" />
                 </button>
               </div>
             ) : (
-              <UploadButton lang={lang} label={copy.speakingImage} onUploaded={path => updateCategory(i, { ...cat, image: path })} />
+              <UploadButton lang={lang} className="wb-pair-upload" label={copy.speakingImage} onUploaded={path => updateCategory(i, { ...cat, image: path })} />
             )}
-            <button onClick={() => update(categories.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50">
-              <Trash2 className="h-3.5 w-3.5" />
+            <button type="button" aria-label={`${studioCopy(lang).delete}: ${cat.name}`} onClick={() => update(categories.filter((_, idx) => idx !== i))} className="wb-icon wb-icon--danger wb-trash wb-task-trash">
+              <Trash2 size={16} />
             </button>
           </div>
           <div className="mb-2 flex flex-wrap items-center gap-2 rounded-2xl bg-white/60 p-2 text-xs font-body font-700 text-purple-500">
-            <span>Карточка категории</span>
+            <span>{studioCopy(lang).categoryCard}</span>
             {cat.cardImage ? (
-              <div className="relative h-16 w-28 overflow-hidden rounded-xl bg-white">
-                <AssetImg path={cat.cardImage} className="h-full w-full object-contain" />
+              <div className="wb-odd-image-preview">
+                <AssetImg path={cat.cardImage} className="h-16 w-28 object-contain" />
                 <button
                   type="button"
+                  aria-label={`${copy.deletePhoto}: ${studioCopy(lang).categoryCard}, ${cat.name}`}
+                  title={copy.deletePhoto}
                   onClick={() => updateCategory(i, { ...cat, cardImage: undefined })}
-                  className="absolute right-0 top-0 rounded-bl-lg bg-white/90 p-0.5"
+                  className="wb-icon wb-pair-image-remove"
                 >
-                  <X className="h-3 w-3 text-red-500" />
+                  <X size={14} aria-hidden="true" />
                 </button>
               </div>
             ) : (
-              <UploadButton lang={lang} label={copy.speakingImage} onUploaded={path => updateCategory(i, { ...cat, cardImage: path })} />
+              <UploadButton lang={lang} className="wb-pair-upload" label={copy.speakingImage} onUploaded={path => updateCategory(i, { ...cat, cardImage: path })} />
             )}
           </div>
           <div className="space-y-2">
             {(cat.items || []).map((item, itemIndex) => (
               <div key={itemIndex} className="flex items-center gap-2 rounded-2xl border border-white bg-white/70 p-2">
-                {item.image ? (
-                  <div className="relative h-14 w-16 overflow-hidden rounded-xl bg-white">
-                    <AssetImg path={item.image} className="h-full w-full object-contain p-1" />
-                    <button
-                      type="button"
-                      onClick={() => updateItem(i, itemIndex, { ...item, image: undefined })}
-                      className="absolute right-0 top-0 rounded-bl-lg bg-white/90 p-0.5"
-                    >
-                      <X className="h-3 w-3 text-red-500" />
-                    </button>
-                  </div>
-                ) : (
-                  <UploadButton lang={lang} label={copy.speakingImage} onUploaded={path => updateItem(i, itemIndex, { ...item, image: path })} />
-                )}
                 <input
                   type="text"
                   value={item.text || ''}
@@ -753,38 +805,57 @@ function CategorySortingEditor({ payload, onChange, lang }: { payload: any; onCh
                   className="input-magic flex-1 !py-1 !text-sm"
                   placeholder={copy.option}
                 />
+                {item.image ? (
+                  <div className="wb-odd-image-preview">
+                    <AssetImg path={item.image} className="h-12 w-14 object-contain" />
+                    <button
+                      type="button"
+                      aria-label={`${copy.deletePhoto}: ${cat.name}, ${copy.option} ${itemIndex + 1}`}
+                      title={copy.deletePhoto}
+                      onClick={() => updateItem(i, itemIndex, { ...item, image: undefined })}
+                      className="wb-icon wb-pair-image-remove"
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <UploadButton lang={lang} className="wb-pair-upload" label={copy.speakingImage} onUploaded={path => updateItem(i, itemIndex, { ...item, image: path })} />
+                )}
                 <button
                   type="button"
+                  aria-label={`${studioCopy(lang).delete}: ${cat.name}, ${copy.option} ${itemIndex + 1}`}
                   onClick={() => updateCategory(i, { ...cat, items: (cat.items || []).filter((_, idx) => idx !== itemIndex) })}
-                  className="rounded-xl p-2 text-red-400 transition hover:bg-red-50"
+                  className="wb-icon wb-icon--danger wb-trash wb-task-trash"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 size={16} />
                 </button>
               </div>
             ))}
             <button
               type="button"
               onClick={() => addItem(i)}
-              className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-100"
+              className="wb-theory-add-word inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200"
             >
               <Plus className="h-3 w-3" /> {copy.addOption}
             </button>
           </div>
         </div>
       ))}
-      <button onClick={addCategory} className="inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200">
+      <button type="button" onClick={addCategory} className="wb-theory-add-word inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200">
         <Plus className="h-3 w-3" /> {copy.addCategory}
       </button>
     </div>
   );
 }
 
-function CipherEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function CipherEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   return (
     <div>
       <p className="mb-1 text-xs text-purple-500">{copy.cipherHint}</p>
+      <label className="wb-editor-label">{studioCopy(lang).answer}</label>
       <input
+        aria-label={studioCopy(lang).answer}
         type="text"
         value={payload?.answer || ''}
         onChange={e => onChange({ ...payload, answer: e.target.value })}
@@ -795,32 +866,76 @@ function CipherEditor({ payload, onChange, lang }: { payload: any; onChange: (p:
   );
 }
 
-function WordSearchEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function WordSearchEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
-  const words: string[] = payload?.words || [];
+  const sizeId = useId();
+  const [wordRows, setWordRows] = useState<{ id: number; value: string }[]>(() =>
+    payload?.words?.length ? payload.words.map((value: string, id: number) => ({ id, value })) : [{ id: 0, value: '' }]);
+  const nextWordId = useRef(wordRows.length);
+  const wordInputs = useRef(new Map<number, HTMLInputElement>());
+  const focusWordId = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusWordId.current !== null) {
+      wordInputs.current.get(focusWordId.current)?.focus();
+      focusWordId.current = null;
+    }
+  }, [wordRows]);
+  const updateWords = (rows: typeof wordRows) => {
+    setWordRows(rows);
+    onChange({ ...payload, words: rows.map(row => row.value.trim()).filter(Boolean) });
+  };
+  const addWord = () => {
+    const emptyRow = wordRows.find(row => !row.value.trim());
+    if (emptyRow) { wordInputs.current.get(emptyRow.id)?.focus(); return; }
+    const id = nextWordId.current++;
+    focusWordId.current = id;
+    setWordRows([...wordRows, { id, value: '' }]);
+  };
+  const removeWord = (index: number) => {
+    const rows = wordRows.filter((_, i) => i !== index);
+    if (!rows.length) rows.push({ id: nextWordId.current++, value: '' });
+    focusWordId.current = rows[Math.min(index, rows.length - 1)].id;
+    updateWords(rows);
+  };
   const size = payload?.size || 10;
+  const changeSize = (value: number) => onChange({ ...payload, size: Math.max(6, Math.min(14, value || 10)) });
   return (
-    <div className="space-y-3">
-      <div>
-        <p className="mb-1 text-xs text-purple-500">{copy.wordSearchHint}</p>
-        <textarea
-          value={words.join('\n')}
-          onChange={e => onChange({ ...payload, words: e.target.value.split('\n').map(w => w.trim()).filter(Boolean) })}
-          rows={4}
-          className="input-magic w-full !text-sm font-mono"
-          placeholder="cat&#10;dog&#10;sun"
-        />
+    <div className="wb-word-search-editor">
+      <div className="wb-search-words" role="group" aria-labelledby={`${sizeId}-words`} aria-describedby={`${sizeId}-hint`}>
+        <div className="wb-search-words-heading">
+          <h4 id={`${sizeId}-words`}>{copy.wordSearchHint}</h4>
+          <span className="wb-count">{wordRows.filter(row => row.value.trim()).length}</span>
+        </div>
+        <p id={`${sizeId}-hint`} className="wb-help">{copy.wordSearchEntryHint}</p>
+        <div className="wb-search-word-grid">
+          {wordRows.map((row, index) => <div className="wb-search-word" key={row.id}>
+            <span className="wb-search-word-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+            <input ref={element => { if (element) wordInputs.current.set(row.id, element); else wordInputs.current.delete(row.id); }}
+              aria-label={`${copy.searchWord} ${index + 1}`} value={row.value} placeholder="cat" autoComplete="off"
+              onChange={e => updateWords(wordRows.map(item => item.id === row.id ? { ...item, value: e.target.value } : item))}
+              onKeyDown={e => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (index < wordRows.length - 1) wordInputs.current.get(wordRows[index + 1].id)?.focus();
+                else addWord();
+              }} />
+            <button type="button" className="wb-pair-image-remove" aria-label={`${copy.removeSearchWord} ${index + 1}`}
+              disabled={wordRows.length === 1 && !row.value} onClick={() => removeWord(index)}><X size={15} aria-hidden="true" /></button>
+          </div>)}
+        </div>
+        <button type="button" className="wb-button wb-search-word-add" onClick={addWord}><Plus size={16} aria-hidden="true" />{copy.addSearchWord}</button>
       </div>
-      <div>
-        <label className="mb-1 block text-xs font-body font-700 text-purple-500">{copy.fieldSize}</label>
-        <input
-          type="number"
-          min={6}
-          max={14}
-          value={size}
-          onChange={e => onChange({ ...payload, size: Math.max(6, Math.min(14, parseInt(e.target.value) || 10)) })}
-          className="input-magic w-24 !py-1 !text-sm"
-        />
+      <div className="wb-field">
+        <label htmlFor={sizeId}>{copy.fieldSize}</label>
+        <div className="wb-grid-size">
+          <button type="button" aria-label={copy.decreaseFieldSize} disabled={size <= 6} onClick={() => changeSize(size - 1)}><Minus size={16} aria-hidden="true" /></button>
+          <div className="wb-grid-size-value">
+            <input id={sizeId} type="number" min={6} max={14} step={1} value={size} aria-valuetext={`${size} × ${size}`}
+              onChange={e => changeSize(parseInt(e.target.value))} />
+            <span aria-hidden="true"><span>×</span> {size}</span>
+          </div>
+          <button type="button" aria-label={copy.increaseFieldSize} disabled={size >= 14} onClick={() => changeSize(size + 1)}><Plus size={16} aria-hidden="true" /></button>
+        </div>
       </div>
     </div>
   );
@@ -851,7 +966,9 @@ const speakingModeLabel = (lang: Lang, mode: SpeakingMode) => {
 
 function SpeakingEditor({ payload, onChange, lang }: { payload: SpeakingPayload; onChange: (p: SpeakingPayload) => void; lang: Lang }) {
   const copy = c(lang);
+  const secondsId = useId();
   const mode = payload?.mode || 'repeat_word';
+  const seconds = payload?.seconds || (mode === 'speak_20_seconds' ? 20 : 12);
   const update = (patch: SpeakingPayload) => onChange({ ...payload, ...patch });
   const fieldConfig: Record<SpeakingMode, {
     promptLabel: string;
@@ -939,7 +1056,7 @@ function SpeakingEditor({ payload, onChange, lang }: { payload: SpeakingPayload;
           <SelectTrigger className="h-11 rounded-2xl border border-pink-100 bg-white/95 px-3 font-body text-sm font-extrabold text-purple-700 shadow-sm">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent className="rounded-2xl border border-pink-100 bg-white/95 p-1 shadow-2xl">
+          <SelectContent className="wb-studio wb-options">
             {speakingModes.map(value => (
               <SelectItem key={value} value={value} className="rounded-xl py-2 font-body text-sm font-bold text-purple-700 focus:bg-pink-50 focus:text-purple-800">
                 {speakingModeLabel(lang, value)}
@@ -957,6 +1074,7 @@ function SpeakingEditor({ payload, onChange, lang }: { payload: SpeakingPayload;
             onChange={e => update({ prompt: e.target.value })}
             rows={2}
             className="input-magic w-full !text-sm"
+            aria-label={config.promptLabel}
             placeholder={config.promptPlaceholder}
           />
         </div>
@@ -968,69 +1086,64 @@ function SpeakingEditor({ payload, onChange, lang }: { payload: SpeakingPayload;
           type="text"
           value={payload?.target || ''}
           onChange={e => update({ target: e.target.value })}
+          aria-label={config.targetLabel}
           className="input-magic w-full !text-sm"
           placeholder={config.targetPlaceholder}
         />
         <p className="mt-1 text-xs text-purple-400">{config.targetHint}</p>
       </div>
 
-      <div className={config.showImage ? 'grid gap-3 sm:grid-cols-[1fr_120px]' : 'grid gap-3'}>
+      <div className="wb-speaking-controls">
         {config.showImage && (
-          <div className="rounded-2xl border border-purple-100 bg-white p-3">
-            <label className="mb-2 block text-xs font-body font-700 text-purple-500">{copy.speakingImage}</label>
+          <div className="wb-field">
+            <span>{copy.speakingImage}</span>
             {payload?.image ? (
-              <div className="flex items-center gap-3">
-                <AssetImg path={payload.image} className="h-16 w-24 object-contain" />
-                <button type="button" onClick={() => update({ image: undefined })} className="rounded-xl bg-red-50 px-3 py-1.5 text-xs font-800 text-red-500">{copy.deletePhoto}</button>
+              <div className="wb-odd-image-preview">
+                <AssetImg path={payload.image} className="h-12 w-14 object-contain" />
+                <button type="button" aria-label={copy.deletePhoto} title={copy.deletePhoto} onClick={() => update({ image: undefined })} className="wb-icon wb-pair-image-remove">
+                  <X size={14} aria-hidden="true" />
+                </button>
               </div>
             ) : (
-              <UploadButton lang={lang} label={copy.speakingImage} onUploaded={path => update({ image: path })} />
+              <UploadButton lang={lang} className="wb-pair-upload" label={copy.speakingImage} onUploaded={path => update({ image: path })} />
             )}
           </div>
         )}
-        <div className={config.showImage ? '' : 'max-w-[140px]'}>
-          <label className="mb-1 block text-xs font-body font-700 text-purple-500">{copy.speakingSeconds}</label>
-          <input
-            type="number"
-            min={5}
-            max={60}
-            value={payload?.seconds || (mode === 'speak_20_seconds' ? 20 : 12)}
-            onChange={e => update({ seconds: Math.max(5, Math.min(60, parseInt(e.target.value) || 12)) })}
-            className="input-magic w-full !py-2 !text-sm"
-          />
+        <div className="wb-field">
+          <span>{copy.speakingAudio}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <UploadButton lang={lang} accept="audio/*" className="wb-pair-upload" label={payload?.audio ? copy.replaceAudio : copy.uploadAudio} onUploaded={path => update({ audio: path })} />
+            {payload?.audio && (
+              <button type="button" aria-label={copy.removeAudio} title={copy.removeAudio} onClick={() => update({ audio: undefined })} className="wb-icon wb-pair-image-remove">
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-      <div className="rounded-2xl border border-purple-100 bg-white p-3">
-        <label className="mb-2 block text-xs font-body font-700 text-purple-500">{copy.speakingAudio}</label>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-purple-100 px-3 py-2 text-xs font-800 text-purple-700 transition hover:bg-purple-200">
-            <Upload className="h-3 w-3" />
-            {payload?.audio ? copy.replaceAudio : copy.uploadAudio}
-            <input
-              type="file"
-              accept="audio/*"
-              className="hidden"
-              onChange={async e => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const path = await uploadWorkbookAsset(file);
-                if (path) update({ audio: path });
-                e.target.value = '';
-              }}
-            />
-          </label>
-          {payload?.audio && (
-            <button type="button" onClick={() => update({ audio: undefined })} className="rounded-xl bg-red-50 px-3 py-2 text-xs font-800 text-red-500">
-              {copy.removeAudio}
+        <div className="wb-field wb-response-time">
+          <label htmlFor={secondsId}>{copy.speakingSeconds}</label>
+          <div className="wb-response-stepper">
+            <button type="button" aria-label={copy.decreaseSpeakingTime} disabled={seconds <= 5} onClick={() => update({ seconds: Math.max(5, seconds - 1) })}>
+              <Minus size={16} aria-hidden="true" />
             </button>
-          )}
+            <div className="wb-response-value">
+              <input id={secondsId} type="number" min={5} max={60} step={1} inputMode="numeric" value={seconds}
+                aria-describedby={`${secondsId}-range`}
+                onChange={e => update({ seconds: Math.max(5, Math.min(60, parseInt(e.target.value) || 12)) })} />
+              <span aria-hidden="true">{copy.secondsUnit}</span>
+            </div>
+            <button type="button" aria-label={copy.increaseSpeakingTime} disabled={seconds >= 60} onClick={() => update({ seconds: Math.min(60, seconds + 1) })}>
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <small id={`${secondsId}-range`}>5–60 {copy.secondsUnit}</small>
         </div>
       </div>
     </div>
   );
 }
 
-function ConnectDotsEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function ConnectDotsEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   const points: Array<{ x: number; y: number; order: number }> = payload?.points || [];
   const update = (next: typeof points) => onChange({ ...payload, points: [...next].sort((a, b) => a.order - b.order) });
@@ -1066,7 +1179,7 @@ function ConnectDotsEditor({ payload, onChange, lang }: { payload: any; onChange
             className="input-magic !py-1 !text-sm"
             placeholder="y"
           />
-          <button onClick={() => update(points.filter((_, idx) => idx !== i).map((p, idx) => ({ ...p, order: idx + 1 })))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50">
+          <button onClick={() => update(points.filter((_, idx) => idx !== i).map((p, idx) => ({ ...p, order: idx + 1 })))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50 wb-trash">
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -1078,7 +1191,7 @@ function ConnectDotsEditor({ payload, onChange, lang }: { payload: any; onChange
   );
 }
 
-function SpotCountEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function SpotCountEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   const spots: Array<{ x: number; y: number; r: number }> = payload?.spots || [];
   const update = (next: typeof spots) => onChange({ ...payload, spots: next, expected_count: next.length });
@@ -1121,7 +1234,7 @@ function SpotCountEditor({ payload, onChange, lang }: { payload: any; onChange: 
               placeholder={key}
             />
           ))}
-          <button onClick={() => update(spots.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50">
+          <button onClick={() => update(spots.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50 wb-trash">
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -1133,7 +1246,7 @@ function SpotCountEditor({ payload, onChange, lang }: { payload: any; onChange: 
   );
 }
 
-function DigitalColoringEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function DigitalColoringEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   const palette: Array<{ code: string; color: string }> = payload?.palette || [];
   const regions: Array<{ id: string; code: string; label?: string; x?: number; y?: number; size?: number }> = payload?.regions || [];
@@ -1170,7 +1283,7 @@ function DigitalColoringEditor({ payload, onChange, lang }: { payload: any; onCh
                 className="input-magic !py-1 !text-sm"
                 placeholder={copy.colorCode}
               />
-              <button onClick={() => updatePalette(palette.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50">
+              <button onClick={() => updatePalette(palette.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50 wb-trash">
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -1227,7 +1340,7 @@ function DigitalColoringEditor({ payload, onChange, lang }: { payload: any; onCh
                 className="input-magic !py-1 !text-sm"
                 placeholder={copy.coloringRegionSize}
               />
-              <button onClick={() => updateRegions(regions.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50">
+              <button onClick={() => updateRegions(regions.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50 wb-trash">
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -1249,7 +1362,7 @@ function DigitalColoringEditor({ payload, onChange, lang }: { payload: any; onCh
   );
 }
 
-function TrueFalseEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function TrueFalseEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
   const copy = c(lang);
   const statements: Array<{ text: string; is_true: boolean; image?: string }> = payload?.statements || [];
   const update = (next: typeof statements) => onChange({ ...payload, statements: next });
@@ -1258,7 +1371,7 @@ function TrueFalseEditor({ payload, onChange, lang }: { payload: any; onChange: 
       <p className="text-xs text-purple-500">{copy.trueFalseHint}</p>
       {statements.map((statement, i) => (
         <div key={i} className="grid gap-2 rounded-2xl border border-purple-100 bg-white p-2 sm:grid-cols-[2rem_auto_1fr_auto_2rem] sm:items-center">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 text-xs font-900 text-emerald-700">#{i + 1}</span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-100 text-xs font-900 text-emerald-700">#{i + 1}</span>
           <div className="flex items-center gap-2">
             {statement.image ? (
               <>
@@ -1266,13 +1379,14 @@ function TrueFalseEditor({ payload, onChange, lang }: { payload: any; onChange: 
                 <button
                   type="button"
                   onClick={() => update(statements.map((item, idx) => idx === i ? { ...item, image: undefined } : item))}
-                  className="rounded-lg px-2 py-1 text-xs font-800 text-red-400 transition hover:bg-red-50"
+                  className="wb-text-danger wb-trash wb-task-trash"
                 >
+                  <Trash2 size={14} />
                   {copy.deletePhoto}
                 </button>
               </>
             ) : (
-              <UploadButton lang={lang} onUploaded={path => update(statements.map((item, idx) => idx === i ? { ...item, image: path } : item))} />
+              <UploadButton lang={lang} className="wb-pair-upload" onUploaded={path => update(statements.map((item, idx) => idx === i ? { ...item, image: path } : item))} />
             )}
           </div>
           <input
@@ -1281,77 +1395,89 @@ function TrueFalseEditor({ payload, onChange, lang }: { payload: any; onChange: 
             className="input-magic !py-1 !text-sm"
             placeholder={copy.statement}
           />
-          <label className="inline-flex items-center gap-2 rounded-xl bg-purple-50 px-3 py-2 text-xs font-800 text-purple-600">
-            <input
-              type="checkbox"
-              checked={!!statement.is_true}
-              onChange={e => update(statements.map((item, idx) => idx === i ? { ...item, is_true: e.target.checked } : item))}
-              className="h-4 w-4 accent-emerald-500"
-            />
-            {copy.isTrue}
-          </label>
-          <button onClick={() => update(statements.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50">
+          <div className="wb-answer-options">
+            {[true, false].map(value => <label key={String(value)}>
+              <input type="radio" aria-label={`${copy.statement} ${i + 1}: ${value ? copy.isTrue : studioCopy(lang).falseAnswer}`} checked={!!statement.is_true === value}
+                onChange={() => update(statements.map((item, idx) => idx === i ? { ...item, is_true: value } : item))} />
+              {value ? copy.isTrue : studioCopy(lang).falseAnswer}
+            </label>)}
+          </div>
+          <button onClick={() => update(statements.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50 wb-trash wb-task-trash">
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
       ))}
-      <button onClick={() => update([...statements, { text: '', is_true: true }])} className="inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200">
+      <button onClick={() => update([...statements, { text: '', is_true: true }])} className="wb-theory-add-word inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200">
         <Plus className="h-3 w-3" /> {copy.addStatement}
       </button>
     </div>
   );
 }
 
-function MiniShopEditor({ payload, onChange, lang }: { payload: any; onChange: (p: any) => void; lang: Lang }) {
+function ShopNumberInput({ value, onChange, label, lang, id }: {
+  value: number; onChange: (value: number) => void; label: string; lang: Lang; id?: string;
+}) {
   const copy = c(lang);
-  const items: Array<{ name: string; price: number; image?: string }> = payload?.items || [];
+  return (
+    <div className="wb-shop-stepper">
+      <button type="button" aria-label={`${copy.decreaseShopValue}: ${label}`} disabled={value <= 0} onClick={() => onChange(Math.max(0, value - 1))}>
+        <Minus size={15} aria-hidden="true" />
+      </button>
+      <input id={id} type="number" min={0} aria-label={label} value={value} inputMode="decimal"
+        onChange={e => onChange(Math.max(0, Number(e.target.value) || 0))} />
+      <button type="button" aria-label={`${copy.increaseShopValue}: ${label}`} onClick={() => onChange(value + 1)}>
+        <Plus size={15} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function MiniShopEditor({ payload, onChange, lang }: { payload: EditorPayload; onChange: (p: EditorPayload) => void; lang: Lang }) {
+  const copy = c(lang);
+  const targetId = useId();
+  const items: Array<{ name?: string; price?: number; image?: string }> = payload?.items || [];
   const updateItems = (next: typeof items) => onChange({ ...payload, items: next });
   return (
     <div className="space-y-3">
       <p className="text-xs text-purple-500">{copy.miniShopHint}</p>
-      <div className="max-w-[180px]">
-        <label className="mb-1 block text-xs font-body font-700 text-purple-500">{copy.targetTotal}</label>
-        <input
-          type="number"
-          min={0}
-          value={payload?.target_total ?? 0}
-          onChange={e => onChange({ ...payload, target_total: Math.max(0, Number(e.target.value) || 0) })}
-          className="input-magic !py-1 !text-sm"
-        />
+      <div className="wb-field wb-shop-target">
+        <label htmlFor={targetId}>{copy.targetTotal}</label>
+        <ShopNumberInput id={targetId} lang={lang} label={copy.targetTotal} value={payload?.target_total ?? 0}
+          onChange={target_total => onChange({ ...payload, target_total })} />
       </div>
       {items.map((item, i) => (
-        <div key={i} className="grid gap-2 rounded-2xl border border-purple-100 bg-white p-2 sm:grid-cols-[2rem_1fr_6rem_auto_2rem] sm:items-center">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-pink-100 text-xs font-900 text-pink-600">#{i + 1}</span>
+        <div key={i} className="wb-shop-item">
+          <span className="wb-shop-item-number">#{i + 1}</span>
           <input
             value={item.name || ''}
             onChange={e => updateItems(items.map((it, idx) => idx === i ? { ...it, name: e.target.value } : it))}
-            className="input-magic !py-1 !text-sm"
+            className="input-magic wb-shop-name !py-1 !text-sm"
+            aria-label={`${copy.itemName} ${i + 1}`}
             placeholder={copy.itemName}
           />
-          <input
-            type="number"
-            min={0}
-            value={item.price ?? 0}
-            onChange={e => updateItems(items.map((it, idx) => idx === i ? { ...it, price: Math.max(0, Number(e.target.value) || 0) } : it))}
-            className="input-magic !py-1 !text-sm"
-            placeholder={copy.itemPrice}
-          />
-          {item.image ? (
-            <div className="relative w-fit">
-              <AssetImg path={item.image} className="h-10 w-10 object-contain" />
-              <button onClick={() => updateItems(items.map((it, idx) => idx === i ? { ...it, image: undefined } : it))} className="absolute -right-1 -top-1 rounded-full bg-white p-0.5 shadow">
-                <X className="h-3 w-3 text-red-500" />
-              </button>
-            </div>
-          ) : (
-            <UploadButton lang={lang} onUploaded={path => updateItems(items.map((it, idx) => idx === i ? { ...it, image: path } : it))} />
-          )}
-          <button onClick={() => updateItems(items.filter((_, idx) => idx !== i))} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50">
-            <Trash2 className="h-3.5 w-3.5" />
+          <ShopNumberInput lang={lang} label={`${copy.itemPrice}: ${copy.itemName} ${i + 1}`} value={item.price ?? 0}
+            onChange={price => updateItems(items.map((it, idx) => idx === i ? { ...it, price } : it))} />
+          <div className="wb-shop-photo">
+            {item.image ? (
+              <div className="wb-odd-image-preview">
+                <AssetImg path={item.image} className="h-12 w-14 object-contain" />
+                <button type="button" aria-label={`${copy.deletePhoto}: ${copy.itemName} ${i + 1}`} title={copy.deletePhoto}
+                  onClick={() => updateItems(items.map((it, idx) => idx === i ? { ...it, image: undefined } : it))}
+                  className="wb-icon wb-pair-image-remove wb-trash wb-task-trash">
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <UploadButton lang={lang} className="wb-pair-upload" onUploaded={path => updateItems(items.map((it, idx) => idx === i ? { ...it, image: path } : it))} />
+            )}
+          </div>
+          <button type="button" aria-label={`${studioCopy(lang).delete}: ${copy.itemName} ${i + 1}`}
+            onClick={() => updateItems(items.filter((_, idx) => idx !== i))} className="wb-icon wb-trash wb-task-trash wb-shop-remove">
+            <Trash2 size={16} aria-hidden="true" />
           </button>
         </div>
       ))}
-      <button onClick={() => updateItems([...items, { name: '', price: 1 }])} className="inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200">
+      <button type="button" onClick={() => updateItems([...items, { name: '', price: 1 }])} className="wb-theory-add-word inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-1.5 text-xs font-700 text-purple-700 transition hover:bg-purple-200">
         <Plus className="h-3 w-3" /> {copy.addItem}
       </button>
     </div>
@@ -1359,33 +1485,57 @@ function MiniShopEditor({ payload, onChange, lang }: { payload: any; onChange: (
 }
 
 // ---------- Task card ----------
-function TaskCard({ task, onDelete, onChange, lang }: { task: InteractiveTask; onDelete: () => void; onChange: (p: any) => Promise<void>; lang: Lang }) {
+function withoutTaskHints(payload: EditorPayload): EditorPayload {
+  const cleanPayload = { ...(payload || {}) };
+  delete cleanPayload.hint;
+  if (Array.isArray(cleanPayload.statements)) {
+    cleanPayload.statements = cleanPayload.statements.map((statement: any) => {
+      const cleanStatement = { ...(statement || {}) };
+      delete cleanStatement.hint;
+      return cleanStatement;
+    });
+  }
+  return cleanPayload;
+}
+
+function TaskCard({ task, index, initiallyExpanded, onDelete, onChange, lang }: { task: InteractiveTask; index: number; initiallyExpanded?: boolean; onDelete: () => Promise<void>; onChange: (p: EditorPayload) => Promise<void>; lang: Lang }) {
   const def = MECHANICS.find(m => m.id === task.mechanic_type);
   const copy = c(lang);
+  const ui = studioCopy(lang);
   const mCopy = mechanicText(lang, task.mechanic_type);
-  const [payload, setPayload] = useState<any>(task.payload_json || {});
+  const [payload, setPayload] = useState<EditorPayload>(task.payload_json || {});
   const [dirty, setDirty] = useState(false);
+  const [expanded, setExpanded] = useState(initiallyExpanded || false);
+  const [saving, setSaving] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const update = (p: any) => { setPayload(p); setDirty(true); };
-  const save = async () => { await onChange(payload); setDirty(false); toast.success(copy.taskSaved); };
-  const isFull = FULL_MECHANICS.includes(task.mechanic_type);
-  return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-      className="rounded-3xl border border-purple-100 bg-white p-4 shadow-sm shadow-purple-100/60 space-y-3">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 font-body text-sm font-800 text-purple-700">
-          <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-100 to-purple-100 text-lg">{def?.emoji}</span>
-          <span>{mCopy.label}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {isFull && dirty && <button onClick={save} className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 px-3 py-1.5 text-xs font-800 text-emerald-700"><Save className="h-3.5 w-3.5" /> {copy.save}</button>}
-          <button onClick={() => setConfirmOpen(true)} className="rounded-xl p-2 text-red-400 transition hover:bg-red-50 hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
-        </div>
-      </div>
+  useUnsavedWarning(dirty);
+  const update = (p: EditorPayload) => { setPayload(p); setDirty(true); };
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try { const cleanPayload = withoutTaskHints(payload); await onChange(cleanPayload); setPayload(cleanPayload); setDirty(false); toast.success(copy.taskSaved); }
+    catch (error) { toast.error(errorText(error, ui.error)); }
+    finally { setSaving(false); }
+  };
+  return <section className="wb-task">
+    <div className="wb-task-heading">
+      <button className="wb-task-toggle" aria-expanded={expanded} aria-controls={`task-${task.id}`} onClick={() => setExpanded(!expanded)}>
+        <span className="wb-icon-tile" aria-hidden="true">{taskCatalogStickers[task.mechanic_type]
+          ? <img className="wb-catalog-sticker" src={`/dashboard/workbook-task-stickers/${taskCatalogStickers[task.mechanic_type]}`} alt="" width={34} height={34} />
+          : def?.emoji}</span>
+        <span><small>{ui.task} {index + 1}</small><strong>{mCopy.label}</strong></span>
+        <span className={`wb-status ${dirty ? 'wb-status--dirty' : ''}`}>{dirty ? ui.unsaved : ui.saved}</span>
+        <ChevronDown size={17} className={expanded ? 'wb-chevron-open' : ''} />
+      </button>
+      <button aria-label={`${ui.delete}: ${mCopy.label}`} onClick={() => setConfirmOpen(true)} className="wb-icon wb-icon--danger wb-trash wb-task-trash"><Trash2 size={16} /></button>
+    </div>
+    <div id={`task-${task.id}`} hidden={!expanded} className="wb-task-body">
+      <p className="wb-help">{mCopy.description}</p>
+      <fieldset disabled={saving} className="wb-mechanic-fields">
       {task.mechanic_type === 'matching' || task.mechanic_type === 'word_lego'
         ? <PairEditor payload={payload} onChange={update} lang={lang} />
         : task.mechanic_type === 'fill_letters'
-          ? <FillEditor payload={payload} onChange={update} lang={lang} />
+          ? <FillBlanksEditor payload={payload} onChange={update} lang={lang} />
         : task.mechanic_type === 'anagram_unscramble'
           ? <AnagramEditor payload={payload} onChange={update} lang={lang} />
         : task.mechanic_type === 'odd_one_out'
@@ -1409,53 +1559,86 @@ function TaskCard({ task, onDelete, onChange, lang }: { task: InteractiveTask; o
         : task.mechanic_type === 'mini_shop'
           ? <MiniShopEditor payload={payload} onChange={update} lang={lang} />
         : <div className="text-xs text-purple-400 italic bg-purple-50 rounded-xl p-3 text-center">🚧 {copy.mechanicWip} «{mCopy.label}» {copy.wipSuffix}</div>}
-      {isFull && (
-        <input
-          type="text"
-          value={payload?.hint || ''}
-          onChange={e => update({ ...payload, hint: e.target.value })}
-          className="input-magic w-full !text-sm"
-          placeholder={copy.speakingPrompt}
-        />
-      )}
-      <ConfirmDelete open={confirmOpen} onOpenChange={setConfirmOpen}
-        title={copy.deleteTaskTitle} description={`${copy.deleteTaskDescPrefix} «${mCopy.label}» ${copy.deleteTaskDescSuffix}`}
-        lang={lang}
-        onConfirm={() => { setConfirmOpen(false); onDelete(); }} />
-    </motion.div>
-  );
+      </fieldset>
+      <div className="wb-savebar"><span role="status">{dirty ? ui.unsaved : ui.saved}</span>
+        <button onClick={save} disabled={!dirty || saving} className={primaryBtn}>{saving ? ui.saving : copy.save}</button>
+      </div>
+    </div>
+    <ConfirmDelete open={confirmOpen} onOpenChange={setConfirmOpen} title={copy.deleteTaskTitle}
+      description={`${copy.deleteTaskDescPrefix} «${mCopy.label}» ${copy.deleteTaskDescSuffix}`} lang={lang} onConfirm={onDelete} />
+  </section>;
 }
 
 // ---------- Add-task dialog ----------
-function AddTaskDialog({ open, onOpenChange, onPick, lang }: { open: boolean; onOpenChange: (v: boolean) => void; onPick: (m: MechanicType) => void; lang: Lang }) {
+const taskCatalogStickers: Partial<Record<MechanicType, string>> = {
+  word_lego: 'puzzle-piece.png',
+  matching: 'puzzle-pair.png',
+  odd_one_out: 'odd-one-out.png',
+  fill_letters: 'letter-blocks.png',
+  category_sorting: 'folder.png',
+  word_search: 'magnifier.png',
+  anagram_unscramble: 'abc-block.png',
+  speaking_practice: 'microphone.png',
+  cipher_decoder: 'key.png',
+  true_false: 'check.png',
+  mini_shop: 'shopping-bag.png',
+};
+const mechanicGroups = {
+  words: ['word_lego', 'fill_letters', 'word_search', 'anagram_unscramble', 'cipher_decoder'],
+  logic: ['matching', 'odd_one_out', 'category_sorting', 'true_false', 'mini_shop'],
+  speech: ['speaking_practice'],
+};
+function AddTaskDialog({ open, onOpenChange, onPick, lang }: { open: boolean; onOpenChange: (v: boolean) => void; onPick: (m: MechanicType) => Promise<void>; lang: Lang }) {
   const copy = c(lang);
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-gradient-to-br from-pink-50 via-white to-purple-50 border-2 border-purple-200 rounded-3xl shadow-2xl max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="font-display text-2xl text-purple-700">✨ {copy.addTaskTitle}</DialogTitle>
-        </DialogHeader>
-        <p className="font-body text-sm text-purple-500 -mt-2">{copy.addTaskSubtitle}</p>
-        <div className="grid grid-cols-2 gap-2 max-h-[50vh] overflow-y-auto">
-          {MECHANICS.filter(m => !HIDDEN_MECHANICS.includes(m.id)).map(m => {
-            const ready = FULL_MECHANICS.includes(m.id);
-            const localized = mechanicText(lang, m.id);
-            return (
-              <button key={m.id} disabled={!ready}
-                onClick={() => { onPick(m.id); onOpenChange(false); }}
-                className={`text-left p-3 rounded-2xl border-2 transition ${ready
-                  ? 'bg-white border-purple-100 hover:border-purple-300 hover:bg-purple-50 hover:scale-[1.02]'
-                  : 'bg-gray-50 border-gray-100 opacity-60 cursor-not-allowed'}`}>
-                <div className="text-2xl mb-1">{m.emoji}</div>
-                <div className="font-body font-600 text-sm text-purple-700">{localized.label} {!ready && '🚧'}</div>
-                <div className="font-body text-xs text-purple-400 line-clamp-2">{localized.description}</div>
-              </button>
-            );
-          })}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
+  const ui = studioCopy(lang);
+  const [query, setQuery] = useState('');
+  const [group, setGroup] = useState<'allTasks' | keyof typeof mechanicGroups>('allTasks');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setQuery(''); setGroup('allTasks'); } }, [open]);
+  const mechanics = MECHANICS.filter(m => !HIDDEN_MECHANICS.includes(m.id)
+    && (group === 'allTasks' || mechanicGroups[group].includes(m.id))
+    && `${mechanicText(lang, m.id).label} ${mechanicText(lang, m.id).description}`.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()));
+  return <Dialog open={open} onOpenChange={value => { if (!busy) onOpenChange(value); }}>
+    <DialogContent className="wb-studio wb-dialog wb-catalog" showCloseButton={false}>
+      <DialogClose className="wb-catalog-close" disabled={busy} aria-label={lang === 'ru' ? 'Закрыть' : lang === 'ua' ? 'Закрити' : 'Close'}>
+        <X size={20} aria-hidden="true" />
+      </DialogClose>
+      <DialogHeader><DialogTitle>{copy.addTaskTitle}</DialogTitle><DialogDescription>{ui.taskCatalogHint}</DialogDescription></DialogHeader>
+      <StudioSearch value={query} onChange={setQuery} label={ui.searchTasks} />
+      <div className="wb-segments" aria-label={copy.addTaskTitle}>
+        {(['allTasks', 'words', 'logic', 'speech'] as const).map(key => <button key={key} aria-pressed={group === key} onClick={() => setGroup(key)}>{ui[key]}</button>)}
+      </div>
+      <div className="wb-catalog-grid">
+        {mechanics.map(m => <button className="wb-mechanic-option" key={m.id} disabled={busy} onClick={async () => {
+          setBusy(true);
+          try { await onPick(m.id); onOpenChange(false); }
+          catch (error) { toast.error(errorText(error, ui.error)); }
+          finally { setBusy(false); }
+        }}><span className="wb-icon-tile" aria-hidden="true">{taskCatalogStickers[m.id]
+          ? <img className="wb-catalog-sticker" src={`/dashboard/workbook-task-stickers/${taskCatalogStickers[m.id]}`} alt="" width={34} height={34} />
+          : m.emoji}</span><strong>{mechanicText(lang, m.id).label}</strong><span>{mechanicText(lang, m.id).description}</span><Plus size={16} /></button>)}
+        {!mechanics.length && <p className="wb-empty">{ui.noResults}</p>}
+      </div>
+      {busy && <p role="status" className="wb-help">{ui.saving}</p>}
+    </DialogContent>
+  </Dialog>;
+}
+
+function LessonRewardPicker({ value, onChange, disabled, busy = false, lang }: {
+  value: number; onChange: (value: number) => void; disabled: boolean; busy?: boolean; lang: Lang;
+}) {
+  const inputId = useId();
+  const selected = disabled ? 0 : Math.max(1, Math.min(5, Math.round(value) || 5));
+  const ui = studioCopy(lang);
+  return <fieldset className="wb-reward-field" disabled={disabled || busy}>
+    <label htmlFor={inputId}><Star size={14} className="wb-rating-star" aria-hidden="true" /> {c(lang).reward}</label>
+    <div className="wb-reward-stepper" data-disabled={disabled} title={disabled ? c(lang).rewardUnavailable : undefined}>
+      <button type="button" aria-label={ui.decreaseReward} disabled={selected <= 1} onClick={() => onChange(selected - 1)}><Minus size={14} aria-hidden="true" /></button>
+      <input id={inputId} type="number" min={disabled ? 0 : 1} max={5} step={1} value={selected}
+        onChange={event => onChange(Math.max(1, Math.min(5, Math.round(event.target.valueAsNumber) || 1)))} />
+      <button type="button" aria-label={ui.increaseReward} disabled={selected >= 5} onClick={() => onChange(selected + 1)}><Plus size={14} aria-hidden="true" /></button>
+    </div>
+  </fieldset>;
 }
 
 // ---------- Add-lesson dialog ----------
@@ -1471,48 +1654,43 @@ function AddLessonDialog({ open, onOpenChange, onCreate, defaultNumber, lang }: 
   useEffect(() => { if (open) { setTitle(`${copy.lessonDefault} ${defaultNumber}`); setType('practice'); setStars(5); } }, [open, defaultNumber, copy.lessonDefault]);
   const rewardable = canReward(type);
   const submit = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || busy) return;
     setBusy(true);
     try { await onCreate({ title: title.trim(), type, stars: rewardable ? stars : 0 }); onOpenChange(false); }
+    catch (error) { toast.error(errorText(error, studioCopy(lang).error)); }
     finally { setBusy(false); }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-gradient-to-br from-pink-50 via-white to-purple-50 border-2 border-purple-200 rounded-3xl shadow-2xl">
+    <Dialog open={open} onOpenChange={value => { if (!busy) onOpenChange(value); }}>
+      <DialogContent className="wb-studio wb-dialog wb-lesson-dialog" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle className="font-display text-2xl text-purple-700">✨ {copy.newLesson}</DialogTitle>
+          <DialogTitle>{copy.newLesson}</DialogTitle><DialogDescription>{studioCopy(lang).nameHint}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div>
             <label className="text-xs font-body font-600 text-purple-600 mb-1 block">{copy.lessonTitle}</label>
-            <input autoFocus value={title} onChange={e => setTitle(e.target.value)}
+            <input aria-label={copy.lessonTitle} disabled={busy} autoFocus value={title} onChange={e => setTitle(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && title.trim()) submit(); }}
-              className="input-magic w-full" placeholder={copy.lessonTitlePlaceholder} />
+              className="input-magic wb-lesson-title w-full" placeholder={copy.lessonTitlePlaceholder} />
           </div>
           <div>
             <label className="text-xs font-body font-600 text-purple-600 mb-1 block">{copy.lessonType}</label>
             <div className="grid grid-cols-2 gap-2">
               {LESSON_KINDS.map(k => (
-                <button key={k} onClick={() => setType(k)}
-                  className={`px-3 py-2 rounded-2xl text-sm font-body font-600 border-2 transition ${type === k
-                    ? 'bg-gradient-to-r from-pink-100 to-purple-100 border-purple-300 text-purple-800 scale-[1.02]'
-                    : 'bg-white border-purple-100 text-purple-500 hover:bg-purple-50'}`}>
+                <button disabled={busy} key={k} aria-pressed={type === k} onClick={() => setType(k)}
+                  className="wb-lesson-kind">
                   {lessonKindLabel(lang, k)}
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <label className="text-xs font-body font-600 text-purple-600 mb-1 block">
-              ⭐ {copy.reward} {!rewardable && <span className="text-purple-300">{copy.rewardUnavailable}</span>}
-            </label>
-            <input type="number" min={0} max={100} disabled={!rewardable} value={rewardable ? stars : 0}
-              onChange={e => setStars(parseInt(e.target.value) || 0)}
-              className={`input-magic w-full ${!rewardable ? 'opacity-50 cursor-not-allowed' : ''}`} />
+            <LessonRewardPicker value={stars} onChange={setStars} disabled={!rewardable} busy={busy} lang={lang} />
+            <p className="wb-help mt-2">{rewardable ? studioCopy(lang).rewardHint : copy.rewardUnavailable}</p>
           </div>
         </div>
         <DialogFooter className="gap-2">
-          <button onClick={() => onOpenChange(false)} className={ghostBtn}>{copy.cancel}</button>
+          <button disabled={busy} onClick={() => onOpenChange(false)} className={ghostBtn}>{copy.cancel}</button>
           <button onClick={submit} disabled={!title.trim() || busy} className={primaryBtn}>{busy ? '…' : copy.create}</button>
         </DialogFooter>
       </DialogContent>
@@ -1522,18 +1700,39 @@ function AddLessonDialog({ open, onOpenChange, onCreate, defaultNumber, lang }: 
 
 // ---------- Add-unit dialog ----------
 function AddUnitDialog({ open, onOpenChange, onCreate, lang }: {
-  open: boolean; onOpenChange: (v: boolean) => void; onCreate: (title: string, emoji: string) => Promise<void>; lang: Lang;
+  open: boolean; onOpenChange: (v: boolean) => void; onCreate: (title: string, emoji: string, imagePath?: string) => Promise<void>; lang: Lang;
 }) {
   const [title, setTitle] = useState('');
   const [emoji, setEmoji] = useState('🏝️');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [uploadedPhoto, setUploadedPhoto] = useState<string | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const text = (ru: string, ua: string, en: string) => lang === 'ru' ? ru : lang === 'ua' ? ua : en;
+  const emojiTrigger = useRef<HTMLButtonElement>(null);
+  const emojiPickerId = useId();
   const [busy, setBusy] = useState(false);
-  const EMOJI_CHOICES = ['🏝️','🌈','🐣','🍭','🎈','🚀','🐶','🧸','🍎','🎨','🦄','⭐'];
-  useEffect(() => { if (open) { setTitle(''); setEmoji('🏝️'); } }, [open]);
+  useEffect(() => { if (open) { setTitle(''); setEmoji('🏝️'); setEmojiOpen(false); setPhoto(null); setUploadedPhoto(null); } }, [open]);
+  useEffect(() => {
+    if (!photo || !open) { setPhotoPreview(''); return; }
+    const url = URL.createObjectURL(photo);
+    setPhotoPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo, open]);
   const submit = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || busy) return;
     setBusy(true);
     try {
-      await onCreate(title.trim(), emoji);
+      let path = uploadedPhoto;
+      if (photo && !path) {
+        try {
+          path = await uploadWorkbookAsset(photo);
+          if (!path) throw new Error(text('Не удалось загрузить фото. Попробуйте ещё раз.', 'Не вдалося завантажити фото. Спробуйте ще раз.', 'Could not upload the photo. Please try again.'));
+          setUploadedPhoto(path);
+        } catch (error) { toast.error(errorText(error, studioCopy(lang).error)); return; }
+      }
+      await onCreate(title.trim(), emoji, path || undefined);
       onOpenChange(false);
     } catch {
       // The parent handler owns the user-facing error toast.
@@ -1541,30 +1740,53 @@ function AddUnitDialog({ open, onOpenChange, onCreate, lang }: {
     finally { setBusy(false); }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-gradient-to-br from-pink-50 via-white to-purple-50 border-2 border-purple-200 rounded-3xl shadow-2xl">
+    <Dialog open={open} onOpenChange={value => { if (!busy) onOpenChange(value); }}>
+      <DialogContent className="wb-studio wb-dialog wb-unit-dialog" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle className="font-display text-2xl text-purple-700">✨ {t(lang, 'wb_new_unit')}</DialogTitle>
+          <DialogTitle>{t(lang, 'wb_new_unit')}</DialogTitle><DialogDescription>{studioCopy(lang).emptyUnitsHint}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div>
-            <label className="text-xs font-body font-600 text-purple-600 mb-1 block">{t(lang, 'wb_unit_icon')}</label>
-            <div className="flex flex-wrap gap-1">
-              {EMOJI_CHOICES.map(e => (
-                <button key={e} onClick={() => setEmoji(e)}
-                  className={`text-2xl w-10 h-10 rounded-xl border-2 transition ${emoji === e ? 'bg-purple-100 border-purple-400 scale-110' : 'bg-white border-purple-100 hover:bg-purple-50'}`}>{e}</button>
-              ))}
+            <span className="wb-unit-field-label">{t(lang, 'wb_unit_icon')}</span>
+            <button ref={emojiTrigger} type="button" disabled={busy} className="wb-button wb-emoji-trigger" aria-expanded={emojiOpen} aria-controls={emojiPickerId} onClick={() => setEmojiOpen(value => !value)}>
+              <span className="wb-emoji-preview" aria-hidden="true">{emoji}</span>
+              <span>{lang === 'ru' ? 'Выбрать эмодзи' : lang === 'ua' ? 'Вибрати емодзі' : 'Choose emoji'}</span>
+              <ChevronDown size={16} className={emojiOpen ? 'wb-chevron-open' : ''} />
+            </button>
+            {emojiOpen && <fieldset id={emojiPickerId} className="wb-emoji-catalog" disabled={busy}>
+              <Suspense fallback={<p className="wb-help" role="status">{studioCopy(lang).loading}</p>}>
+                <WorkbookEmojiPicker lang={lang} onSelect={selected => { setEmoji(selected); setPhoto(null); setUploadedPhoto(null); setEmojiOpen(false); emojiTrigger.current?.focus(); }} />
+              </Suspense>
+            </fieldset>}
+            <div className="wb-unit-photo">
+              {photoPreview && <img src={photoPreview} className="wb-unit-photo-preview" alt={text('Фото юнита', 'Фото юніта', 'Unit photo')} />}
+              <button type="button" className={ghostBtn} disabled={busy} onClick={() => photoInput.current?.click()}>
+                <Upload size={16} />{photo ? text('Заменить фото', 'Замінити фото', 'Replace photo') : text('Загрузить фото', 'Завантажити фото', 'Upload photo')}
+              </button>
+              {photo && <button type="button" className="wb-icon wb-icon--danger" disabled={busy} aria-label={text('Убрать фото', 'Прибрати фото', 'Remove photo')} onClick={() => { setPhoto(null); setUploadedPhoto(null); }}><X size={16} /></button>}
+              <input ref={photoInput} type="file" className="hidden" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={busy}
+                aria-label={text('Фото юнита', 'Фото юніта', 'Unit photo')} onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (!file) return;
+                  if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(file.type) || file.size > 5 * 1024 * 1024) {
+                    toast.error(text('Выберите JPG, PNG, WebP, GIF или AVIF до 5 МБ.', 'Виберіть JPG, PNG, WebP, GIF або AVIF до 5 МБ.', 'Choose a JPG, PNG, WebP, GIF or AVIF up to 5 MB.'));
+                    return;
+                  }
+                  setPhoto(file); setUploadedPhoto(null); setEmojiOpen(false);
+                }} />
             </div>
+            {photo && <p className="wb-help">{text('Фото будет иконкой юнита. Чтобы вернуть эмодзи, выберите его выше.', 'Фото буде іконкою юніта. Щоб повернути емодзі, виберіть його вище.', 'The photo will be the unit icon. Choose an emoji above to use it instead.')}</p>}
           </div>
           <div>
-            <label className="text-xs font-body font-600 text-purple-600 mb-1 block">{t(lang, 'wb_unit_name')}</label>
-            <input autoFocus value={title} onChange={e => setTitle(e.target.value)}
+            <label className="wb-unit-field-label" htmlFor={`${emojiPickerId}-name`}>{t(lang, 'wb_unit_name')}</label>
+            <input aria-label={studioCopy(lang).unitName} disabled={busy} autoFocus value={title} onChange={e => setTitle(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && title.trim()) submit(); }}
-              className="input-magic w-full" placeholder={t(lang, 'wb_unit_placeholder')} />
+              id={`${emojiPickerId}-name`} className="wb-create-name w-full" placeholder={t(lang, 'wb_unit_placeholder')} />
           </div>
         </div>
         <DialogFooter className="gap-2">
-          <button onClick={() => onOpenChange(false)} className={ghostBtn}>{t(lang, 'wb_cancel')}</button>
+          <button disabled={busy} onClick={() => onOpenChange(false)} className={ghostBtn}>{t(lang, 'wb_cancel')}</button>
           <button onClick={submit} disabled={!title.trim() || busy} className={primaryBtn}>{busy ? '…' : t(lang, 'wb_create_action')}</button>
         </DialogFooter>
       </DialogContent>
@@ -1575,508 +1797,301 @@ function AddUnitDialog({ open, onOpenChange, onCreate, lang }: {
 // ---------- Lesson editor ----------
 function LessonEditor({ lesson, onSaved, onDelete, lang }: { lesson: Lesson; onSaved: () => void; onDelete: () => void; lang: Lang }) {
   const copy = c(lang);
-  const [local, setLocal] = useState<Lesson>(lesson);
+  const ui = studioCopy(lang);
+  const [local, setLocal] = useState<Lesson>({ ...lesson, stars_reward: canReward(lesson.type) ? Math.max(1, Math.min(5, Math.round(lesson.stars_reward) || 5)) : 0 });
   const [tasks, setTasks] = useState<InteractiveTask[]>([]);
   const [taskDialog, setTaskDialog] = useState(false);
+  const [newTaskId, setNewTaskId] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-
-  const refresh = () => listTasks(lesson.id).then(setTasks);
-  useEffect(() => { setLocal(lesson); refresh(); }, [lesson.id]);
-
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [savedMeta, setSavedMeta] = useState(lesson);
+  const dirty = local.title !== savedMeta.title || local.type !== savedMeta.type || local.stars_reward !== savedMeta.stars_reward;
+  useUnsavedWarning(dirty);
+  const refresh = useCallback(async () => {
+    setLoading(true); setError(false);
+    try { setTasks(await listTasks(lesson.id)); }
+    catch { setError(true); }
+    finally { setLoading(false); }
+  }, [lesson.id]);
+  useEffect(() => { void refresh(); }, [refresh]);
   const rewardable = canReward(local.type);
   const theoryTask = tasks.find(task => task.mechanic_type === 'theory_content');
   const gameTasks = tasks.filter(task => task.mechanic_type !== 'theory_content');
   const saveMeta = async () => {
-    await updateLesson(lesson.id, { title: local.title, type: local.type, stars_reward: rewardable ? local.stars_reward : 0 });
-    toast.success(copy.lessonSaved);
-    onSaved();
+    if (!local.title.trim() || saving) return;
+    setSaving(true);
+    const next = { ...local, title: local.title.trim(), stars_reward: rewardable ? Math.max(1, Math.min(5, Math.round(local.stars_reward) || 5)) : 0 };
+    try {
+      await updateLesson(lesson.id, { title: next.title, type: next.type, stars_reward: next.stars_reward });
+      setLocal(next); setSavedMeta(next); toast.success(copy.lessonSaved); onSaved();
+    } catch (error) { toast.error(errorText(error, ui.error)); }
+    finally { setSaving(false); }
   };
   const pickMechanic = async (m: MechanicType) => {
-    const defaultPayload =
-      m === 'speaking_practice' ? { mode: 'repeat_word', prompt: '', target: '', seconds: 12 } :
-      m === 'true_false' ? { statements: [{ text: '', is_true: true }] } :
-      m === 'mini_shop' ? { target_total: 5, items: [{ name: '', price: 2 }, { name: '', price: 3 }] } :
-      {};
-    await createTask(lesson.id, m, defaultPayload);
+    const defaultPayload = m === 'speaking_practice' ? { mode: 'repeat_word', prompt: '', target: '', seconds: 12 }
+      : m === 'true_false' ? { statements: [{ text: '', is_true: true }] }
+      : m === 'mini_shop' ? { target_total: 5, items: [{ name: '', price: 2 }, { name: '', price: 3 }] } : {};
+    const created = await createTask(lesson.id, m, defaultPayload);
+    if (!created) throw new Error(ui.error);
+    setNewTaskId(created.id); setTasks(prev => [...prev, created]);
     toast.success(copy.taskAdded);
-    refresh();
   };
-
-  return (
-    <div className="space-y-4 rounded-3xl bg-gradient-to-br from-white via-pink-50/40 to-purple-50/70 p-4">
-      <div className="grid gap-3 sm:grid-cols-[1fr_220px]">
-        <input value={local.title} onChange={e => setLocal({ ...local, title: e.target.value })}
-          className="input-magic !text-sm" placeholder={copy.lessonTitlePlaceholder} />
-        <Select value={local.type} onValueChange={value => setLocal({ ...local, type: value as LessonKind })}>
-          <SelectTrigger className="h-12 rounded-2xl border border-pink-100 bg-white/95 px-4 font-body text-sm font-extrabold text-purple-700 shadow-sm transition hover:border-pink-200 hover:bg-pink-50/70 focus:ring-2 focus:ring-pink-200 dark:border-purple-700/60 dark:bg-[#241331] dark:text-purple-100 dark:hover:bg-[#2f1b42]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="rounded-2xl border border-pink-100 bg-white/95 p-1 shadow-2xl backdrop-blur dark:border-purple-700 dark:bg-[#241331]">
-            {LESSON_KINDS.map(k => (
-              <SelectItem
-                key={k}
-                value={k}
-                className="rounded-xl py-2 font-body text-sm font-bold text-purple-700 focus:bg-pink-50 focus:text-purple-800 dark:text-purple-100 dark:focus:bg-purple-900/60"
-              >
-                {lessonKindLabel(lang, k)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-purple-100 bg-white/80 p-3">
-        <label className="text-xs font-body font-800 uppercase tracking-wider text-purple-500">⭐ {copy.reward}</label>
-        <input type="number" min={0} max={100} disabled={!rewardable}
-          value={rewardable ? local.stars_reward : 0}
-          onChange={e => setLocal({ ...local, stars_reward: parseInt(e.target.value) || 0 })}
-          className={`input-magic !py-1 !text-sm w-20 ${!rewardable ? 'opacity-50 cursor-not-allowed' : ''}`} />
-        {!rewardable && <span className="text-xs text-purple-400">{copy.rewardFor}</span>}
-        <button onClick={saveMeta} className="ml-auto inline-flex items-center gap-1 rounded-xl bg-emerald-100 px-3 py-1.5 text-xs font-800 text-emerald-700 transition hover:bg-emerald-200">
-          <Save className="h-3.5 w-3.5" /> {copy.saveLesson}
-        </button>
-      </div>
-
-      {local.type === 'theory' ? (
-        <TheoryLessonEditor
-          lessonTitle={local.title}
-          lang={lang}
-          task={theoryTask}
-          onCreate={async (content: TheoryContent) => {
-            const created = await createTask(lesson.id, 'theory_content', content);
-            if (!created) throw new Error(copy.theoryCreateError);
-            refresh();
-          }}
-          onSave={async (content: TheoryContent) => {
-            if (!theoryTask) return;
-            await updateTaskPayload(theoryTask.id, content);
-            refresh();
-          }}
-        />
-      ) : (
-      <div className="space-y-3 rounded-3xl border border-purple-100 bg-white p-4">
-        <div className="flex items-center gap-2">
-          <Gamepad2 className="h-4 w-4 text-pink-400" />
-          <span className="font-body text-xs font-800 uppercase tracking-wider text-purple-500">{copy.tasks} ({gameTasks.length})</span>
-          <button onClick={() => setTaskDialog(true)} className="ml-auto inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-pink-400 to-purple-500 px-3 py-1.5 text-xs font-800 text-white shadow transition hover:-translate-y-0.5">
-            <Plus className="w-3 h-3"/>{copy.addTaskTitle}
-          </button>
+  return <div className="wb-lesson-editor">
+    <section className="wb-lesson-settings">
+      <h4>{ui.settings}</h4>
+      <fieldset disabled={saving} className="wb-meta-grid">
+        <label className="wb-field"><span>{copy.lessonTitle}</span><input value={local.title} onChange={e => setLocal({ ...local, title: e.target.value })} placeholder={copy.lessonTitlePlaceholder} /></label>
+        <div className="wb-field"><label htmlFor={`lesson-kind-${lesson.id}`}>{copy.lessonType}</label>
+          <Select value={local.type} onValueChange={value => setLocal({ ...local, type: value as LessonKind, stars_reward: canReward(value as LessonKind) ? local.stars_reward || 5 : 0 })}>
+            <SelectTrigger id={`lesson-kind-${lesson.id}`}><SelectValue /></SelectTrigger>
+            <SelectContent className="wb-studio wb-options">{LESSON_KINDS.map(k => <SelectItem key={k} value={k}>{lessonKindLabel(lang, k)}</SelectItem>)}</SelectContent>
+          </Select>
         </div>
-        <AnimatePresence initial={false}>
-          {gameTasks.map(tk => (
-            <TaskCard key={tk.id} task={tk}
-              lang={lang}
-              onDelete={async () => { await deleteTask(tk.id); refresh(); toast.success(copy.deleteTaskToast); }}
-              onChange={async (p) => { await updateTaskPayload(tk.id, p); refresh(); }} />
-          ))}
-        </AnimatePresence>
+        <LessonRewardPicker value={local.stars_reward} onChange={stars_reward => setLocal({ ...local, stars_reward })} disabled={!rewardable} lang={lang} />
+      </fieldset>
+      <div className="wb-savebar"><span>{rewardable ? ui.rewardHint : copy.rewardUnavailable}</span><button disabled={!dirty || saving || !local.title.trim()} onClick={saveMeta} className={primaryBtn}>{saving ? ui.saving : copy.saveLesson}</button></div>
+    </section>
+    {loading && <p className="wb-help" role="status">{ui.loading}</p>}
+    {error && <div className="wb-empty">{ui.error}<button className={ghostBtn} onClick={refresh}>{ui.retry}</button></div>}
+    {!loading && !error && <>
+      <div hidden={local.type !== 'theory'}>
+        {local.type === 'theory' && <TheoryLessonEditor lessonTitle={local.title} lang={lang} task={theoryTask}
+          onCreate={async (content: TheoryContent) => { const created = await createTask(lesson.id, 'theory_content', content); if (!created) throw new Error(copy.theoryCreateError); await refresh(); }}
+          onSave={async (content: TheoryContent) => { if (theoryTask) { await updateTaskPayload(theoryTask.id, content); await refresh(); } }} />}
       </div>
-      )}
-
-      <button onClick={() => setDeleteOpen(true)} className="inline-flex items-center gap-1 text-xs font-700 text-red-500 hover:text-red-700">
-        <Trash2 className="w-3 h-3"/> {copy.deleteLesson}
-      </button>
-
-      <AddTaskDialog open={taskDialog} onOpenChange={setTaskDialog} onPick={pickMechanic} lang={lang} />
-      <ConfirmDelete open={deleteOpen} onOpenChange={setDeleteOpen}
-        title={copy.deleteLessonTitle} description={`${copy.deleteLessonDescPrefix} «${local.title}» ${copy.deleteLessonDescSuffix}`}
-        lang={lang}
-        onConfirm={async () => { setDeleteOpen(false); await deleteLesson(lesson.id); toast.success(copy.lessonDeleted); onDelete(); }} />
-    </div>
-  );
+      <section hidden={local.type === 'theory'} className="wb-task-list">
+        <div className="wb-section-heading"><h4><Gamepad2 size={18} />{copy.tasks}<span className="wb-count">{gameTasks.length}</span></h4><button onClick={() => setTaskDialog(true)} className={primaryBtn}><Plus size={16} />{copy.addTaskTitle}</button></div>
+        {gameTasks.length === 0 && <div className="wb-empty"><Gamepad2 size={30} /><strong>{ui.emptyTasks}</strong><p>{ui.emptyTasksHint}</p></div>}
+        {gameTasks.map((tk, index) => <TaskCard key={tk.id} task={tk} index={index} initiallyExpanded={tk.id === newTaskId} lang={lang}
+          onDelete={async () => { await deleteTask(tk.id); setTasks(prev => prev.filter(task => task.id !== tk.id)); toast.success(copy.deleteTaskToast); }}
+          onChange={async payload => { await updateTaskPayload(tk.id, payload); setTasks(prev => prev.map(task => task.id === tk.id ? { ...task, payload_json: payload } : task)); }} />)}
+      </section>
+    </>}
+    <div className="wb-lesson-footer"><button onClick={() => setDeleteOpen(true)} className="wb-text-danger wb-trash"><Trash2 size={14} />{copy.deleteLesson}</button></div>
+    <AddTaskDialog open={taskDialog} onOpenChange={setTaskDialog} onPick={pickMechanic} lang={lang} />
+    <ConfirmDelete open={deleteOpen} onOpenChange={setDeleteOpen} title={copy.deleteLessonTitle} description={`${copy.deleteLessonDescPrefix} «${local.title}» ${copy.deleteLessonDescSuffix}`} lang={lang}
+      onConfirm={async () => { await deleteLesson(lesson.id); toast.success(copy.lessonDeleted); onDelete(); }} />
+  </div>;
 }
 
-// ---------- Unit node ----------
 function UnitNode({ unit, onChanged, lang }: { unit: Unit; onChanged: () => void; lang: Lang }) {
   const copy = c(lang);
+  const ui = studioCopy(lang);
   const [open, setOpen] = useState(true);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [openLesson, setOpenLesson] = useState<string | null>(null);
-  const [title, setTitle] = useState(unit.title);
+  const [visited, setVisited] = useState<string[]>([]);
   const [addLessonOpen, setAddLessonOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-
-  const refresh = () => listLessons(unit.id).then(setLessons);
-  useEffect(() => { if (open) refresh(); }, [open, unit.id]);
-
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const refresh = useCallback(async () => {
+    setError(false);
+    try { setLessons(await listLessons(unit.id)); }
+    catch { setError(true); }
+    finally { setLoading(false); }
+  }, [unit.id]);
+  useEffect(() => { void refresh(); }, [refresh]);
   const submitLesson = async ({ title, type, stars }: { title: string; type: LessonKind; stars: number }) => {
-    const l = await createLesson(unit.id, title, type);
-    if (l) {
-      if (stars !== l.stars_reward) await updateLesson(l.id, { stars_reward: stars });
-      toast.success(copy.lessonCreated);
-      refresh();
-      setOpenLesson(l.id);
-    }
+    const lesson = await createLesson(unit.id, title, type);
+    if (!lesson) throw new Error(ui.error);
+    setLessons(prev => [...prev, lesson]);
+    if (stars !== lesson.stars_reward) await updateLesson(lesson.id, { stars_reward: stars });
+    await refresh(); setOpen(true); setOpenLesson(lesson.id); setVisited(prev => [...prev, lesson.id]);
+    toast.success(copy.lessonCreated);
   };
-
-  return (
-    <motion.div initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }}
-      className="rounded-3xl border border-pink-100 bg-white p-4 shadow-sm shadow-purple-100/50 dark:border-purple-700/60 dark:bg-[#211331] dark:shadow-none">
-      <div className="group flex flex-wrap items-center gap-3">
-        <button onClick={() => setOpen(o => !o)} className="rounded-xl bg-purple-50 p-2 text-purple-500 transition hover:bg-purple-100 dark:bg-[#2f1b42] dark:text-purple-100 dark:hover:bg-[#3a2451]">{open ? <ChevronDown className="w-4 h-4"/> : <ChevronRight className="w-4 h-4"/>}</button>
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-100 to-purple-100 text-xl shadow-inner dark:from-[#3a2451] dark:to-[#2a183a]">{unit.emoji || DEFAULT_UNIT_EMOJI}</span>
-        <input value={title} onChange={e => setTitle(e.target.value)}
-          onBlur={() => title !== unit.title && updateUnit(unit.id, { title }).then(onChanged)}
-          className="min-w-[10rem] flex-1 border-b border-transparent bg-transparent font-display text-xl font-black text-purple-800 outline-none focus:border-purple-300 dark:text-purple-100" />
-        <button onClick={() => setAddLessonOpen(true)}
-          className="inline-flex items-center gap-1 rounded-xl bg-purple-100 px-3 py-2 text-xs font-800 text-purple-700 transition hover:bg-purple-200 dark:bg-[#2f1b42] dark:text-purple-100 dark:hover:bg-[#3a2451]">
-          <Plus className="w-3 h-3"/> {copy.addLesson}
-        </button>
-        <button onClick={() => setDeleteOpen(true)} className="rounded-xl p-2 text-red-400 opacity-100 transition hover:bg-red-50 hover:text-red-600 sm:opacity-0 sm:group-hover:opacity-100"><Trash2 className="w-3.5 h-3.5"/></button>
-      </div>
-      <AnimatePresence>
-        {open && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
-            className="mt-4 space-y-3 overflow-hidden">
-            <AnimatePresence initial={false}>
-              {lessons.map(l => (
-                <motion.div key={l.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.16, ease: 'easeOut' }}
-                  className="overflow-hidden rounded-3xl border border-purple-100 bg-gradient-to-br from-white to-purple-50/60 dark:border-purple-700/50 dark:from-[#2a183a] dark:to-[#211331]">
-                  <button onClick={() => setOpenLesson(id => id === l.id ? null : l.id)}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-white/70 dark:hover:bg-white/5">
-                    {openLesson === l.id ? <ChevronDown className="w-4 h-4 text-purple-500"/> : <ChevronRight className="w-4 h-4 text-purple-500"/>}
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-xs font-black text-purple-700 shadow-sm dark:bg-[#1b1028] dark:text-purple-100">#{l.lesson_number}</span>
-                    <span className="flex-1 font-display text-base font-black text-purple-800 dark:text-purple-100">{l.title}</span>
-                    <span className="hidden rounded-full bg-white px-3 py-1 text-xs font-800 text-purple-500 shadow-sm sm:inline-flex dark:bg-[#1b1028] dark:text-purple-200">{lessonKindLabel(lang, l.type)}</span>
-                    {canReward(l.type) && <span className="rounded-full bg-yellow-50 px-3 py-1 text-xs font-800 text-yellow-600">⭐ {l.stars_reward}</span>}
-                  </button>
-                  {openLesson === l.id && <div className="p-3 border-t border-purple-100"><LessonEditor lesson={l} lang={lang} onSaved={refresh} onDelete={() => { setOpenLesson(null); refresh(); }} /></div>}
-                </motion.div>
-              ))}
-            </AnimatePresence>
-            {lessons.length === 0 && (
-              <div className="rounded-3xl border border-dashed border-purple-200 bg-purple-50/70 p-6 text-center font-body text-sm font-700 text-purple-400">
-                {copy.noLessons}
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <AddLessonDialog open={addLessonOpen} onOpenChange={setAddLessonOpen} defaultNumber={lessons.length + 1} onCreate={submitLesson} lang={lang} />
-      <ConfirmDelete open={deleteOpen} onOpenChange={setDeleteOpen}
-        title={copy.deleteUnitTitle} description={`${copy.deleteUnitDescPrefix} «${unit.title}» ${copy.deleteUnitDescSuffix}`}
-        lang={lang}
-        onConfirm={async () => { setDeleteOpen(false); await deleteUnit(unit.id); toast.success(copy.unitDeleted); onChanged(); }} />
-    </motion.div>
-  );
+  return <section className="wb-unit">
+    <div className="wb-unit-heading">
+      <button className="wb-icon" aria-label={`${open ? ui.collapse : ui.expand}: ${unit.title}`} aria-expanded={open} aria-controls={`unit-${unit.id}`} onClick={() => setOpen(!open)}><ChevronDown size={18} className={open ? 'wb-chevron-open' : ''} /></button>
+      <span className="wb-icon-tile" aria-hidden="true">{unit.image_path ? <WorkbookAssetImage path={unit.image_path} className="wb-unit-icon-photo" fallback={unit.emoji || DEFAULT_UNIT_EMOJI} surface="WorkbookBuilder.UnitIcon" /> : unit.emoji || DEFAULT_UNIT_EMOJI}</span>
+      <div className="wb-unit-name"><small>{ui.units} · {unit.unit_number}</small><EditableName value={unit.title} label={ui.unitName} lang={lang} onSave={async title => { await updateUnit(unit.id, { title }); onChanged(); }} /></div>
+      <span className="wb-count">{lessons.length}</span>
+      <button className={ghostBtn} onClick={() => setAddLessonOpen(true)}><Plus size={15} />{copy.addLesson}</button>
+      <button className="wb-icon wb-icon--danger wb-trash" aria-label={`${ui.delete}: ${unit.title}`} onClick={() => setDeleteOpen(true)}><Trash2 size={16} /></button>
+    </div>
+    <div hidden={!open} id={`unit-${unit.id}`} className="wb-unit-body">
+      {loading ? <p className="wb-help">{ui.loading}</p> : error ? <div className="wb-empty">{ui.error}<button className={ghostBtn} onClick={refresh}>{ui.retry}</button></div> : <>
+        {lessons.map(lesson => <section key={lesson.id} className={`wb-lesson ${openLesson === lesson.id ? 'wb-lesson--open' : ''}`}>
+          <button className="wb-lesson-toggle" aria-expanded={openLesson === lesson.id} aria-controls={`lesson-${lesson.id}`} onClick={() => { setOpenLesson(openLesson === lesson.id ? null : lesson.id); setVisited(prev => prev.includes(lesson.id) ? prev : [...prev, lesson.id]); }}>
+            <span className="wb-lesson-number">{String(lesson.lesson_number).padStart(2, '0')}</span><strong>{lesson.title}</strong><span className="wb-kind">{lessonKindLabel(lang, lesson.type)}</span>
+            {canReward(lesson.type) && <span className="wb-reward"><Star size={14} className="wb-rating-star" aria-hidden="true" /> {lesson.stars_reward}</span>}<ChevronDown size={16} className={openLesson === lesson.id ? 'wb-chevron-open' : ''} />
+          </button>
+          <div hidden={openLesson !== lesson.id} id={`lesson-${lesson.id}`}>
+            {visited.includes(lesson.id) && <LessonEditor lesson={lesson} lang={lang} onSaved={refresh} onDelete={() => { setOpenLesson(null); void refresh(); }} />}
+          </div>
+        </section>)}
+        {!lessons.length && <div className="wb-empty wb-empty--compact"><p>{copy.noLessons}</p><button className={ghostBtn} onClick={() => setAddLessonOpen(true)}><Plus size={15} />{copy.addLesson}</button></div>}
+      </>}
+    </div>
+    <AddLessonDialog open={addLessonOpen} onOpenChange={setAddLessonOpen} defaultNumber={lessons.length + 1} onCreate={submitLesson} lang={lang} />
+    <ConfirmDelete open={deleteOpen} onOpenChange={setDeleteOpen} title={copy.deleteUnitTitle} description={`${copy.deleteUnitDescPrefix} «${unit.title}» ${copy.deleteUnitDescSuffix}`} lang={lang}
+      onConfirm={async () => { await deleteUnit(unit.id); toast.success(copy.unitDeleted); onChanged(); }} />
+  </section>;
 }
 
-// ---------- Workbook node ----------
 function WorkbookAccessPanel({ wb, students, onChanged, lang }: { wb: Workbook; students: User[]; onChanged: () => void; lang: Lang }) {
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  const ui = studioCopy(lang);
+  const [ids, setIds] = useState<string[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [all, setAll] = useState(wb.is_published);
+  const [savedAll, setSavedAll] = useState(wb.is_published);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [assignmentsReady, setAssignmentsReady] = useState(true);
-  const selectedMode = !wb.is_published;
-
-  const labels = {
-    ru: {
-      accessLabel: 'Access Control',
-      title: 'Кому доступен воркбук',
-      all: 'Всем ученикам',
-      selected: 'Выбранным ученикам',
-      selectedHint: 'Отметьте детей, которым нужно показать этот интерактив.',
-      noStudents: 'Пока нет учеников для выбора.',
-      needsDb: 'Назначения включатся после применения миграции Supabase.',
-      save: 'Сохранить доступ',
-      saved: 'Доступ сохранён',
-      loadError: 'Не удалось загрузить назначения',
-      saveError: 'Не удалось сохранить доступ',
-    },
-    en: {
-      accessLabel: 'Access Control',
-      title: 'Workbook access',
-      all: 'All students',
-      selected: 'Selected students',
-      selectedHint: 'Choose which children should see this interactive workbook.',
-      noStudents: 'No students to choose yet.',
-      needsDb: 'Assignments will turn on after the Supabase migration is applied.',
-      save: 'Save access',
-      saved: 'Access saved',
-      loadError: 'Could not load assignments',
-      saveError: 'Could not save access',
-    },
-    ua: {
-      accessLabel: 'Access Control',
-      title: 'Кому доступний воркбук',
-      all: 'Усім учням',
-      selected: 'Обраним учням',
-      selectedHint: 'Позначте дітей, яким потрібно показати цей інтерактив.',
-      noStudents: 'Поки немає учнів для вибору.',
-      needsDb: 'Призначення увімкнуться після застосування міграції Supabase.',
-      save: 'Зберегти доступ',
-      saved: 'Доступ збережено',
-      loadError: 'Не вдалося завантажити призначення',
-      saveError: 'Не вдалося зберегти доступ',
-    },
-  }[lang];
-
-  const refresh = async () => {
-    setLoading(true);
-    try {
-      const rows = await listWorkbookAssignments(wb.id);
-      setSelectedIds(rows.filter(row => row.assignee_type === 'student' && row.user_id).map(row => row.user_id!));
-      setAssignmentsReady(true);
-    } catch (error) {
-      setAssignmentsReady(false);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { refresh(); }, [wb.id]);
-
-  const setMode = async (mode: 'all' | 'selected') => {
-    const nextPublished = mode === 'all';
-    if (nextPublished === wb.is_published) return;
-    try {
-      await updateWorkbook(wb.id, { is_published: nextPublished });
-      onChanged();
-    } catch (error) {
-      toast.error(`${labels.saveError}: ${errorText(error, 'Supabase access denied')}`);
-    }
-  };
-
-  const toggleStudent = (studentId: string) => {
-    setSelectedIds(prev => prev.includes(studentId)
-      ? prev.filter(id => id !== studentId)
-      : [...prev, studentId]);
-  };
-
+  const [error, setError] = useState(false);
+  const studentsDirty = [...ids].sort().join() !== [...savedIds].sort().join();
+  const dirty = all !== savedAll || studentsDirty;
+  useUnsavedWarning(dirty);
+  const refresh = useCallback(async () => {
+    setLoading(true); setError(false);
+    try { const rows = await listWorkbookAssignments(wb.id); const selected = rows.filter(row => row.assignee_type === 'student' && row.user_id).map(row => row.user_id!); setIds(selected); setSavedIds(selected); }
+    catch { setError(true); }
+    finally { setLoading(false); }
+  }, [wb.id]);
+  useEffect(() => { void refresh(); }, [refresh]);
   const save = async () => {
+    if (loading || saving || error) return;
     setSaving(true);
     try {
-      await updateWorkbook(wb.id, { is_published: false });
-      await setWorkbookStudentAssignments(wb.id, selectedIds);
-      toast.success(labels.saved);
-      onChanged();
-    } catch (error) {
-      toast.error(`${labels.saveError}: ${errorText(error, 'Supabase access denied')}`);
-    } finally {
-      setSaving(false);
-    }
+      // Write individual assignments before switching the workbook's audience.
+      if (studentsDirty) await setWorkbookStudentAssignments(wb.id, ids);
+      await updateWorkbook(wb.id, { is_published: all });
+      setSavedIds([...ids]); setSavedAll(all); onChanged(); toast.success(ui.saved);
+    } catch (error) { toast.error(errorText(error, ui.error)); }
+    finally { setSaving(false); }
   };
-
-  return (
-    <div className="space-y-4 rounded-3xl border border-pink-100 bg-gradient-to-br from-white via-pink-50/60 to-violet-50/70 p-4 dark:border-purple-700/50 dark:from-[#241331] dark:via-[#21112e] dark:to-[#1a1028]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-purple-500 shadow-sm dark:bg-[#2f1b42] dark:text-pink-200">
-            <Users className="h-5 w-5" />
-          </span>
-          <div>
-            <div className="mb-1 inline-flex rounded-full bg-pink-100/80 px-3 py-1 font-body text-[10px] font-extrabold uppercase tracking-wider text-pink-500 shadow-sm dark:bg-pink-500/15 dark:text-pink-200">
-              {labels.accessLabel}
-            </div>
-            <div className="font-display text-xl font-black text-purple-700 dark:text-purple-100">{labels.title}</div>
-            <div className="font-body text-xs font-bold text-purple-400 dark:text-purple-300">
-              {selectedMode ? labels.selectedHint : labels.all}
-            </div>
-          </div>
+  const filtered = students.filter(student => `${student.name} ${student.email}`.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()));
+  return <section className="wb-access">
+    <div className="wb-section-heading"><div><h3>{ui.accessTitle}</h3><p>{ui.accessHint}</p></div><Users size={24} /></div>
+    <fieldset disabled={loading || saving || error}>
+      <div className="wb-segments wb-access-modes"><button aria-pressed={all} onClick={() => setAll(true)}>{ui.all}</button><button aria-pressed={!all} onClick={() => setAll(false)}>{ui.chosen}</button></div>
+      {all ? <div className="wb-access-note"><Users size={21} /><p>{ui.everyoneHint}</p></div> : <>
+        <div className="wb-access-toolbar"><StudioSearch value={query} onChange={setQuery} label={ui.searchStudents} /><span className="wb-count">{ui.selected}: {ids.length}</span></div>
+        {!ids.length && <p className="wb-help">{ui.nobodyHint}</p>}
+        <div className="wb-students">
+          {filtered.map(student => {
+            return <label key={student.id} className="wb-student" data-checked={ids.includes(student.id)}>
+            <input type="checkbox" checked={ids.includes(student.id)} onChange={() => setIds(prev => prev.includes(student.id) ? prev.filter(id => id !== student.id) : [...prev, student.id])} />
+            <UserPortrait className="wb-student-avatar" name={student.name || student.email} avatarId={student.avatarId} size={32} />
+            <span className="wb-student-copy"><strong>{student.name}</strong><small>{student.email}</small></span>
+          </label>;
+          })}
+          {!filtered.length && !loading && <p className="wb-empty">{ui.noResults}</p>}
         </div>
-        <div className="flex gap-2 rounded-2xl bg-white p-1 shadow-sm dark:bg-[#2f1b42]">
-          <button type="button" onClick={() => setMode('all')}
-            className={`rounded-xl px-3 py-1.5 text-xs font-body font-800 transition ${!selectedMode ? 'bg-gradient-to-r from-pink-300 to-violet-400 text-white shadow-sm' : 'text-purple-400 hover:text-purple-600 dark:text-purple-200'}`}>
-            {labels.all}
-          </button>
-          <button type="button" onClick={() => setMode('selected')}
-            className={`rounded-xl px-3 py-1.5 text-xs font-body font-800 transition ${selectedMode ? 'bg-gradient-to-r from-pink-300 to-violet-400 text-white shadow-sm' : 'text-purple-400 hover:text-purple-600 dark:text-purple-200'}`}>
-            {labels.selected}
-          </button>
-        </div>
-      </div>
-
-      {selectedMode && (
-        <div className="space-y-3">
-          {!assignmentsReady ? (
-            <p className="rounded-2xl bg-yellow-50 p-3 text-xs font-body text-yellow-700">{labels.needsDb}</p>
-          ) : loading ? (
-            <p className="text-xs text-purple-400">...</p>
-          ) : students.length === 0 ? (
-            <p className="rounded-2xl bg-purple-50 p-3 text-xs text-purple-400">{labels.noStudents}</p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {students.map(student => {
-                const checked = selectedIds.includes(student.id);
-                return (
-                  <label key={student.id}
-                    className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 transition ${checked ? 'border-emerald-200 bg-emerald-50 text-emerald-700 shadow-sm dark:border-emerald-600/50 dark:bg-emerald-950/40 dark:text-emerald-100' : 'border-purple-100 bg-white text-purple-500 hover:border-pink-200 hover:bg-pink-50/60 dark:border-purple-700/60 dark:bg-[#2a183a] dark:text-purple-100 dark:hover:bg-[#342047]'}`}>
-                    <input type="checkbox" checked={checked} onChange={() => toggleStudent(student.id)}
-                      className="h-4 w-4 accent-pink-400" />
-                    <span className="min-w-0">
-                      <span className="block truncate font-body text-sm font-700">{student.name}</span>
-                      <span className="block truncate font-body text-xs text-purple-300">{student.email}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          )}
-          <button type="button" onClick={save} disabled={saving || !assignmentsReady}
-            className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-pink-300 to-violet-400 px-4 py-2 text-sm font-body font-800 text-white shadow-lg shadow-pink-200/40 transition hover:-translate-y-0.5 disabled:opacity-50 dark:shadow-none">
-            <CheckCircle2 className="h-4 w-4" />
-            {saving ? '...' : labels.save}
-          </button>
-        </div>
-      )}
-    </div>
-  );
+      </>}
+    </fieldset>
+    {loading && <p role="status" className="wb-help">{ui.loading}</p>}
+    {error && <div className="wb-empty">{ui.error}<button className={ghostBtn} onClick={refresh}>{ui.retry}</button></div>}
+    <div className="wb-savebar"><span role="status">{dirty ? ui.unsaved : ui.saved}</span><button className={primaryBtn} onClick={save} disabled={loading || saving || error || !dirty}>{saving ? ui.saving : ui.saveAccess}</button></div>
+  </section>;
 }
 
 function WorkbookNode({ wb, onChanged, lang, students }: { wb: Workbook; onChanged: () => void; lang: Lang; students: User[] }) {
-  const [open, setOpen] = useState(true);
+  const ui = studioCopy(lang);
+  const [tab, setTab] = useState<'content' | 'access'>('content');
   const [units, setUnits] = useState<Unit[]>([]);
-  const [title, setTitle] = useState(wb.title);
   const [addUnitOpen, setAddUnitOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-
-  const refresh = async () => {
+  const [accessVisited, setAccessVisited] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const refresh = useCallback(async () => {
+    setError(false);
+    try { setUnits(sortUnits(await listUnits(wb.id))); }
+    catch { setError(true); }
+    finally { setLoading(false); }
+  }, [wb.id]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  const submitUnit = async (title: string, emoji: string, imagePath?: string) => {
     try {
-      setUnits(sortUnits(await listUnits(wb.id)));
-    } catch (error) {
-      toast.error(`${t(lang, 'wb_units_load_error')}: ${errorText(error, t(lang, 'wb_unknown_error'))}`);
-    }
+      const created = imagePath ? await createUnit(wb.id, title, emoji, imagePath) : await createUnit(wb.id, title, emoji);
+      if (!created) throw new Error(ui.error);
+      setUnits(prev => sortUnits([...prev, created])); toast.success(t(lang, 'wb_unit_created'));
+    } catch (error) { toast.error(errorText(error, ui.error)); throw error; }
   };
-  useEffect(() => { refresh(); }, [wb.id]);
-
-  const submitUnit = async (title: string, emoji: string) => {
-    try {
-      const created = await createUnit(wb.id, title, emoji);
-      if (!created) throw new Error(t(lang, 'wb_unknown_error'));
-      setUnits(prev => sortUnits([...prev.filter(unit => unit.id !== created.id), created]));
-      toast.success(t(lang, 'wb_unit_created'));
-    } catch (error) {
-      toast.error(`${t(lang, 'wb_unit_create_error')}: ${errorText(error, t(lang, 'wb_unknown_error'))}`);
-      throw error;
-    }
-  };
-
-  return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.18, ease: 'easeOut' }}
-      className="overflow-hidden rounded-[2rem] border border-pink-100 bg-white shadow-xl shadow-purple-100/40 dark:border-purple-700/60 dark:bg-[#1b1028] dark:shadow-none">
-      <div className="group flex flex-wrap items-center gap-3 border-b border-pink-100 bg-gradient-to-r from-white via-pink-50/80 to-violet-50 px-4 py-4 sm:px-5 dark:border-purple-700/50 dark:from-[#241331] dark:via-[#21112e] dark:to-[#1a1028]">
-        <button onClick={() => setOpen(o => !o)} className="shrink-0 rounded-xl bg-white p-2 text-purple-500 shadow-sm transition hover:bg-purple-50 dark:bg-[#2f1b42] dark:text-purple-100 dark:hover:bg-[#3a2451]">{open ? <ChevronDown className="w-5 h-5"/> : <ChevronRight className="w-5 h-5"/>}</button>
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-300 to-violet-400 text-white shadow-lg dark:from-pink-500/70 dark:to-purple-500/70">
-          <BookOpen className="h-6 w-6" />
-        </span>
-        <input value={title} onChange={e => setTitle(e.target.value)}
-          onBlur={() => title !== wb.title && updateWorkbook(wb.id, { title }).then(onChanged)}
-          className="min-w-[8rem] flex-1 border-b border-transparent bg-transparent font-display text-2xl font-black text-purple-800 outline-none focus:border-purple-300 dark:text-purple-100" />
-        <button onClick={() => setDeleteOpen(true)}
-          className="text-red-400 hover:text-red-600 hover:bg-red-50 p-2 rounded-xl transition"><Trash2 className="w-4 h-4"/></button>
+  return <article className="wb-workspace">
+    <header className="wb-workspace-heading">
+      <span className="wb-workbook-art" aria-hidden="true"><img src="/dashboard/admin-nav/workbooks-sticker.png" alt="" /></span>
+      <div className="wb-workspace-name">
+        <small>{ui.library}</small>
+        <div className="wb-workspace-title-row">
+          <EditableName value={wb.title} label={ui.workbookName} lang={lang} onSave={async title => { await updateWorkbook(wb.id, { title }); onChanged(); }} />
+          <button className="wb-icon wb-icon--danger wb-trash" aria-label={`${ui.delete}: ${wb.title}`} onClick={() => setDeleteOpen(true)}><Trash2 size={17} /></button>
+        </div>
       </div>
-      <div className="space-y-4 p-4 sm:p-5">
-      <WorkbookAccessPanel wb={wb} students={students} onChanged={onChanged} lang={lang} />
-      <AnimatePresence>
-        {open && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
-            className="space-y-3 overflow-hidden">
-            <AnimatePresence initial={false}>
-              {units.map(u => <UnitNode key={u.id} unit={u} onChanged={refresh} lang={lang} />)}
-            </AnimatePresence>
-            <div>
-              <button onClick={() => setAddUnitOpen(true)}
-                className="inline-flex items-center gap-2 rounded-2xl border border-dashed border-purple-200 bg-purple-50 px-4 py-2 text-sm font-800 text-purple-700 transition hover:border-pink-300 hover:bg-pink-50"><Plus className="w-4 h-4"/> {t(lang, 'wb_add_unit')}</button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      </div>
-      <AddUnitDialog open={addUnitOpen} onOpenChange={setAddUnitOpen} onCreate={submitUnit} lang={lang} />
-      <ConfirmDelete open={deleteOpen} onOpenChange={setDeleteOpen}
-        title={t(lang, 'wb_delete_workbook_title')} description={`${t(lang, 'wb_delete_workbook_desc_prefix')} «${wb.title}» ${t(lang, 'wb_delete_workbook_desc_suffix')}`}
-        lang={lang}
-        onConfirm={async () => { setDeleteOpen(false); await deleteWorkbook(wb.id); toast.success(t(lang, 'wb_workbook_deleted')); onChanged(); }} />
-    </motion.div>
-  );
+    </header>
+    <div className="wb-workspace-tabs"><div className="wb-segments">
+      <button aria-pressed={tab === 'content'} onClick={() => setTab('content')}>{ui.content}<span>{units.length}</span></button>
+      <button aria-pressed={tab === 'access'} onClick={() => { setTab('access'); setAccessVisited(true); }}>{ui.access}</button>
+    </div></div>
+    <div hidden={tab !== 'content'} className="wb-content">
+      <div className="wb-section-heading"><div><h3>{ui.structure}</h3><p>{ui.structureHint}</p></div><button onClick={() => setAddUnitOpen(true)} className={primaryBtn}><Plus size={16} />{t(lang, 'wb_add_unit')}</button></div>
+      {loading ? <p className="wb-help">{ui.loading}</p> : error ? <div className="wb-empty">{ui.error}<button className={ghostBtn} onClick={refresh}>{ui.retry}</button></div> : <>
+        {!units.length && <div className="wb-empty"><Layers3 size={32} /><strong>{ui.emptyUnits}</strong><p>{ui.emptyUnitsHint}</p><button className={ghostBtn} onClick={() => setAddUnitOpen(true)}><Plus size={16} />{t(lang, 'wb_add_unit')}</button></div>}
+        {units.map(unit => <UnitNode key={unit.id} unit={unit} onChanged={refresh} lang={lang} />)}
+      </>}
+    </div>
+    <div hidden={tab !== 'access'}>{accessVisited && <WorkbookAccessPanel wb={wb} students={students} onChanged={onChanged} lang={lang} />}</div>
+    <AddUnitDialog open={addUnitOpen} onOpenChange={setAddUnitOpen} onCreate={submitUnit} lang={lang} />
+    <ConfirmDelete open={deleteOpen} onOpenChange={setDeleteOpen} title={t(lang, 'wb_delete_workbook_title')} description={`${t(lang, 'wb_delete_workbook_desc_prefix')} «${wb.title}» ${t(lang, 'wb_delete_workbook_desc_suffix')}`} lang={lang}
+      onConfirm={async () => { await deleteWorkbook(wb.id); toast.success(t(lang, 'wb_workbook_deleted')); onChanged(); }} />
+  </article>;
 }
 
-// ---------- ROOT ----------
 export default function WorkbookBuilder({ lang = 'ru', students = [] }: { lang?: Lang; students?: User[] }) {
+  const ui = studioCopy(lang);
   const [workbooks, setWorkbooks] = useState<Workbook[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [visited, setVisited] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [creating, setCreating] = useState(false);
-
   const refresh = async () => {
-    setLoading(true);
-    try { setWorkbooks(await listWorkbooks()); }
-    catch (error: any) { toast.error(`${t(lang, 'wb_db_error')}: ${error?.message || t(lang, 'wb_load_error')}`); }
+    setError(false);
+    try {
+      const rows = await listWorkbooks(); setWorkbooks(rows);
+      setActiveId(prev => rows.some(w => w.id === prev) ? prev : rows[0]?.id || null);
+    } catch { setError(true); }
     finally { setLoading(false); }
   };
-  useEffect(() => { refresh(); }, []);
-
+  useEffect(() => { void refresh(); }, []);
+  useEffect(() => { if (activeId) setVisited(prev => prev.includes(activeId) ? prev : [...prev, activeId]); }, [activeId]);
   const openCreate = () => { setNewTitle(''); setShowCreate(true); };
   const submitCreate = async () => {
-    const title = newTitle.trim();
-    if (!title) return;
+    if (!newTitle.trim() || creating) return;
     setCreating(true);
     try {
-      const created = await createWorkbook(title);
-      if (created) setWorkbooks(prev => [...prev, created]);
-      toast.success(t(lang, 'wb_workbook_created'));
-      setShowCreate(false);
-      setNewTitle('');
-      await refresh();
-    } catch (error: any) {
-      toast.error(`${t(lang, 'wb_db_error')}: ${error?.message || t(lang, 'wb_unknown_error')}`);
-    } finally { setCreating(false); }
+      const created = await createWorkbook(newTitle.trim());
+      if (!created) throw new Error(ui.error);
+      setWorkbooks(prev => [...prev, created]); setActiveId(created.id); setShowCreate(false); toast.success(t(lang, 'wb_workbook_created'));
+    } catch (error) { toast.error(errorText(error, ui.error)); }
+    finally { setCreating(false); }
   };
-
-  return (
-    <div className="space-y-5">
-      <div className="overflow-hidden rounded-[2rem] border border-pink-100 bg-gradient-to-br from-white via-pink-50 to-violet-50 shadow-xl shadow-purple-100/40 dark:border-purple-700/60 dark:from-[#241331] dark:via-[#21112e] dark:to-[#1a1028] dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
-        <div className="flex items-center gap-4">
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-200 via-fuchsia-200 to-violet-300 text-purple-700 shadow-lg shadow-pink-100/60 dark:from-pink-500/40 dark:via-purple-500/40 dark:to-sky-500/30 dark:text-purple-100 dark:shadow-none">
-            <Layers3 className="h-7 w-7" />
-          </span>
-          <div>
-            <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-800 uppercase tracking-wider text-pink-500 shadow-sm dark:bg-[#2f1b42] dark:text-pink-200">
-              <Sparkles className="h-3.5 w-3.5" /> Content studio
-            </div>
-            <h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{t(lang, 'wb_title')}</h3>
-            <p className="font-body text-sm font-700 text-purple-400 dark:text-purple-200">{t(lang, 'wb_subtitle')}</p>
-          </div>
-        </div>
-        <button onClick={openCreate} className={primaryBtn + ' inline-flex items-center gap-1'}>
-          <Plus className="w-4 h-4"/> {t(lang, 'wb_create')}
-        </button>
-        </div>
+  const filtered = workbooks.filter(w => w.title.toLocaleLowerCase().includes(query.toLocaleLowerCase().trim()));
+  return <div className="wb-studio">
+    {loading ? <div className="wb-empty" role="status"><Loader2 className="animate-spin" size={24} />{ui.loading}</div> : <div className="wb-layout">
+      <aside className="wb-library"><div className="wb-section-heading"><h3>{ui.library}</h3><span className="wb-count">{workbooks.length}</span></div><StudioSearch value={query} onChange={setQuery} label={ui.search} />
+        <nav aria-label={ui.library}>{filtered.map(w => <button key={w.id} className="wb-library-item" aria-current={activeId === w.id ? 'page' : undefined} onClick={() => setActiveId(w.id)}><span className="wb-workbook-art wb-workbook-art--small"><img src="/dashboard/admin-nav/workbooks-sticker.png" alt="" aria-hidden="true" /></span><span><strong>{w.title}</strong><small>{w.is_published ? ui.all : ui.chosen}</small></span><ChevronRight size={16} /></button>)}</nav>
+        {!filtered.length && <p className="wb-help">{query ? ui.noResults : t(lang, 'wb_empty')}</p>}
+        <button onClick={openCreate} className={`${primaryBtn} wb-library-add`}><Plus size={16} />{t(lang, 'wb_create')}</button>
+        <div className="wb-guide">{[ui.units, ui.lessons, ui.tasks].map((label, i) => <span key={label}><b>{i + 1}</b>{label}{i < 2 && <ChevronRight size={13} />}</span>)}</div>
+      </aside>
+      <div className="wb-workspaces">
+        {error && <div className="wb-empty">{ui.error}<button className={ghostBtn} onClick={refresh}>{ui.retry}</button></div>}
+        {!activeId && !error && <div className="wb-empty wb-workspace"><BookOpen size={36} /><p>{ui.choose}</p><button className={primaryBtn} onClick={openCreate}><Plus size={16} />{t(lang, 'wb_create')}</button></div>}
+        {workbooks.filter(w => visited.includes(w.id) || w.id === activeId).map(w => <div key={w.id} hidden={activeId !== w.id}><WorkbookNode wb={w} onChanged={refresh} lang={lang} students={students} /></div>)}
       </div>
-      {loading && <p className="text-sm text-purple-400">…</p>}
-      {!loading && workbooks.length === 0 && (
-        <div className="glass rounded-3xl p-10 text-center">
-          <div className="text-5xl mb-3">📚</div>
-          <p className="font-body text-purple-500">{t(lang, 'wb_empty')}</p>
-        </div>
-      )}
-      <div className="space-y-4">
-        <AnimatePresence initial={false}>
-          {workbooks.map(w => <WorkbookNode key={w.id} wb={w} onChanged={refresh} lang={lang} students={students} />)}
-        </AnimatePresence>
-      </div>
-
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
-        <DialogContent className="bg-gradient-to-br from-pink-50 via-white to-purple-50 border-2 border-purple-200 rounded-3xl shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="font-display text-2xl text-purple-700">✨ {t(lang, 'wb_create_title')}</DialogTitle>
-          </DialogHeader>
-          <input autoFocus value={newTitle} onChange={e => setNewTitle(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && newTitle.trim()) submitCreate(); }}
-            placeholder={t(lang, 'wb_name_placeholder')} className="input-magic w-full" />
-          <DialogFooter className="gap-2">
-            <button onClick={() => setShowCreate(false)} className={ghostBtn}>{t(lang, 'wb_cancel')}</button>
-            <button onClick={submitCreate} disabled={!newTitle.trim() || creating} className={primaryBtn}>
-              {creating ? '…' : t(lang, 'wb_save')}
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
+    </div>}
+    <Dialog open={showCreate} onOpenChange={value => { if (!creating) setShowCreate(value); }}><DialogContent className="wb-studio wb-dialog wb-create-dialog" showCloseButton={false}>
+      <DialogHeader><DialogTitle>{t(lang, 'wb_create_title')}</DialogTitle><DialogDescription>{ui.nameHint}</DialogDescription></DialogHeader>
+      <form onSubmit={e => { e.preventDefault(); void submitCreate(); }}><label className="wb-field"><span>{ui.workbookName}</span><input className="wb-create-name" autoFocus disabled={creating} value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder={t(lang, 'wb_name_placeholder')} /></label>
+        <DialogFooter><button type="button" disabled={creating} onClick={() => setShowCreate(false)} className={ghostBtn}>{ui.cancel}</button><button type="submit" disabled={!newTitle.trim() || creating} className={primaryBtn}>{creating ? ui.saving : t(lang, 'wb_save')}</button></DialogFooter>
+      </form>
+    </DialogContent></Dialog>
+  </div>;
 }

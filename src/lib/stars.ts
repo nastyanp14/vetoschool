@@ -41,11 +41,12 @@ export async function equipAvatar(userId: string, avatarId: string | null) {
 }
 
 export async function giftStars(userId: string, amount: number, currentBalance: number, currentTotal: number, currentPending: number) {
-  await supabase.from('profiles').update({
+  const { error } = await supabase.from('profiles').update({
     star_balance: currentBalance + amount,
     total_stars_earned: currentTotal + amount,
     pending_celebration: currentPending + amount,
   }).eq('id', userId);
+  if (error) throw new Error(error.message);
 }
 
 /** Award N stars to a student (used for automatic +5★ on task grading). */

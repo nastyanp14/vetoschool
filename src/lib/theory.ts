@@ -13,7 +13,12 @@ export interface TheoryVocabularyItem {
   emoji: string;
   word: string;
   transcription: string;
+  transcriptionSource?: 'auto' | 'manual';
+  transcriptionWord?: string;
   translation: string;
+  translationSource?: 'auto' | 'manual';
+  translationWord?: string;
+  translationLanguage?: 'ru' | 'uk' | 'cs';
   image?: string;
   audio?: string;
   audio_url?: string;
@@ -25,6 +30,7 @@ export interface TheoryVocabularyBlock {
   id: string;
   type: 'vocabulary';
   title: string;
+  translationLanguage?: 'ru' | 'uk' | 'cs';
   items: TheoryVocabularyItem[];
 }
 
@@ -146,28 +152,20 @@ export function createTheoryBlock(type: TheoryBlock['type']): TheoryBlock {
 }
 
 export type TheoryTemplate = 'vocabulary' | 'grammar' | 'alphabet';
+export type TheoryTemplateContent = Omit<TheoryContent, 'blocks'> & { blocks: [TheoryBlock] };
 
-export function createTheoryTemplate(template: TheoryTemplate, lessonTitle: string): TheoryContent {
+export function createTheoryTemplate(template: TheoryTemplate, lessonTitle: string): TheoryTemplateContent {
   if (template === 'grammar') {
     return {
       eyebrow: 'VetoSchool Grammar',
       title: lessonTitle || 'Grammar Time',
       subtitle: 'Разберём правило спокойно и на понятных примерах.',
       blocks: [
-        { id: theoryId(), type: 'rule', title: 'Главное правило', body: 'Напишите здесь короткое и понятное объяснение правила.', formula: 'Подлежащее + глагол + дополнение', accent: 'pink' },
         {
           id: theoryId(), type: 'grammar', title: 'Как строится предложение',
           columns: ['Форма', 'Пример', 'Перевод'],
           rows: [['I am …', 'I am happy.', 'Я счастлив(а).'], ['You are …', 'You are kind.', 'Ты добрый/добрая.']],
         },
-        {
-          id: theoryId(), type: 'examples', title: 'Примеры предложений',
-          items: [
-            { id: theoryId(), sentence: 'I am happy.', translation: 'Я счастлив(а).', note: 'am используется с I' },
-            { id: theoryId(), sentence: 'You are kind.', translation: 'Ты добрый/добрая.', note: 'are используется с you' },
-          ],
-        },
-        { id: theoryId(), type: 'text', title: 'Попробуй сам', body: 'Прочитай примеры вслух.\nПридумай своё предложение.', style: 'numbered' },
       ],
     };
   }
@@ -178,13 +176,12 @@ export function createTheoryTemplate(template: TheoryTemplate, lessonTitle: stri
       subtitle: 'Знакомимся с новыми буквами и цифрами.',
       blocks: [
         {
-          id: theoryId(), type: 'vocabulary', title: 'Сегодня изучаем',
+          id: theoryId(), type: 'vocabulary', title: 'Буквы и цифры',
           items: [
             { id: theoryId(), emoji: '🅰️', word: 'A', transcription: '[eɪ]', translation: 'буква A' },
             { id: theoryId(), emoji: '1️⃣', word: 'One', transcription: '[wʌn]', translation: 'один' },
           ],
         },
-        { id: theoryId(), type: 'audio', title: 'Послушай произношение', description: 'Нажми Play, послушай и повтори несколько раз.', audio: '' },
       ],
     };
   }
@@ -193,7 +190,6 @@ export function createTheoryTemplate(template: TheoryTemplate, lessonTitle: stri
     title: lessonTitle || 'New Words',
     subtitle: 'Смотри, слушай и запоминай новые слова.',
     blocks: [
-      { id: theoryId(), type: 'text', title: 'Наша тема', body: 'Сегодня мы познакомимся с новыми английскими словами.', style: 'paragraph' },
       {
         id: theoryId(), type: 'vocabulary', title: 'Новые слова',
         items: [
@@ -202,7 +198,6 @@ export function createTheoryTemplate(template: TheoryTemplate, lessonTitle: stri
           { id: theoryId(), emoji: '☀️', word: 'Sun', transcription: '[sʌn]', translation: 'солнце' },
         ],
       },
-      { id: theoryId(), type: 'audio', title: 'Послушай и повтори', description: 'Послушай запись и повтори каждое слово.', audio: '' },
     ],
   };
 }

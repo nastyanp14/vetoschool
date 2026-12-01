@@ -1,6 +1,9 @@
+import { cachedPrivateAssetUrl } from './privateAssetCache';
+import { optimizeImageForUpload } from './imageOptimizer';
 import { supabase } from '@/integrations/supabase/client';
 import { cacheGet, cacheSet, fileToDataUrl as _fileToDataUrl } from './storage';
 import { notifyContentChanges, notifyContentDeleted, notifyHomeworkChanged } from './telegram';
+import { reviewStatusAfterInteractiveRepair } from './homeworkReviewState';
 import { cachedQuery, invalidateQueryCache, QUERY_LIMITS } from './queryCache';
 
 export type ContentType = 'lesson' | 'homework' | 'practice' | 'grammar' | 'listening' | 'checkpoint';
@@ -36,6 +39,7 @@ export interface ContentItem {
   interactiveScorePercent?: number | null;
   materialMode?: 'file_link' | 'interactive' | null;
   updatedAt?: string | null;
+  createdAt?: string | null;
 }
 
 export const fileToDataUrl = _fileToDataUrl;
@@ -95,6 +99,7 @@ function rowToItem(r: any): ContentItem {
     interactiveScorePercent: r.interactive_score_percent ?? null,
     materialMode: r.material_mode ?? null,
     updatedAt: r.updated_at ?? null,
+    createdAt: r.created_at ?? null,
   };
 }
 
@@ -219,7 +224,7 @@ async function reconcileInteractiveCompletionRows(userId: string, rows: any[]): 
       material_mode: 'interactive',
       submitted_at: row.submitted_at || completedAt,
       checked_at: row.checked_at || completedAt,
-      homework_status: 'reviewed',
+      homework_status: reviewStatusAfterInteractiveRepair(row.homework_status),
       result_percent: shouldTrustProgressRating ? score : row.result_percent ?? score,
       star_rating: shouldTrustProgressRating ? rating : row.star_rating ?? rating,
       student_result: row.student_result || 'Interactive completed',
@@ -370,6 +375,30 @@ export async function saveStudentContent(userId: string, items: ContentItem[]): 
   await notifyContentChanges(userId, before, fresh);
 }
 
+export async function setStudentContentAccess(userId: string, item: ContentItem, unlocked: boolean) {
+  const { data, error } = await supabase
+    .from('content_items')
+    .update({ unlocked })
+    .eq('id', item.id)
+    .eq('user_id', userId)
+    .select('unlocked, updated_at, title, type, scheduled_date, scheduled_time')
+    .single();
+
+  if (error) throw error;
+  const access = { unlocked: data.unlocked, updatedAt: data.updated_at };
+  invalidateQueryCache(`postgrest:content:${userId}:`);
+  cacheSet(key(userId), ensureStudentContent(userId).map(row => row.id === item.id ? { ...row, ...access } : row));
+
+  const updated = {
+    ...item, ...access, title: data.title, type: data.type as ContentType,
+    scheduledDate: data.scheduled_date, scheduledTime: data.scheduled_time,
+  };
+  await notifyContentChanges(userId, [{ ...updated, unlocked: item.unlocked }], [updated]).catch(error => {
+    console.warn('Could not send content access notification', error);
+  });
+  return access;
+}
+
 export async function deleteContentItem(userId: string, id: string): Promise<void> {
   const deletedItem = ensureStudentContent(userId).find(item => item.id === id);
   const { error } = await supabase.from('content_items').delete().eq('id', id);
@@ -406,12 +435,15 @@ export function getStudentRating(userId: string): { avg: number; count: number }
 
 // ---- Storage upload ----
 export async function uploadContentFile(userId: string, file: File): Promise<{ url: string; name: string }> {
-  const safe = file.name.replace(/[^\w.\-]/g, '_');
-  const path = `${userId}/${Date.now()}_${safe}`;
-  const { error } = await supabase.storage.from('content').upload(path, file, { upsert: true });
+  const prepared = await optimizeImageForUpload(file);
+  const safe = prepared.name.replace(/[^\w.\-]/g, '_');
+  const path = `${userId}/${Date.now()}_${crypto.randomUUID()}_${safe}`;
+  const { error } = await supabase.storage.from('content').upload(path, prepared, {
+    upsert: false, cacheControl: '3600', ...(prepared.type ? { contentType: prepared.type } : {}),
+  });
   if (error) throw error;
   // Bucket is private; persist the storage path and resolve to a signed URL on demand.
-  return { url: path, name: file.name };
+  return { url: path, name: prepared.name };
 }
 
 export async function submitStudentContentWork(userId: string, itemId: string, file: File): Promise<void> {
@@ -454,9 +486,13 @@ export async function submitStudentContentWork(userId: string, itemId: string, f
 export async function resolveFileUrl(stored: string): Promise<string> {
   if (/^data:/i.test(stored)) return stored;
   if (/^https?:\/\//i.test(stored)) return stored; // legacy public URL
-  const { data, error } = await supabase.storage.from('content').createSignedUrl(stored, 60 * 60);
-  if (error || !data) throw error || new Error('Could not sign URL');
-  return data.signedUrl;
+  const url = await cachedPrivateAssetUrl('content', stored, 3600, async () => {
+    const { data, error } = await supabase.storage.from('content').createSignedUrl(stored, 3600);
+    if (error || !data) throw error || new Error('Could not sign URL');
+    return data.signedUrl;
+  });
+  if (!url) throw new Error('File session changed');
+  return url;
 }
 
 function extensionFromMime(mime?: string | null) {

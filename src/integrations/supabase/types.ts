@@ -3004,10 +3004,12 @@ export type Database = {
       trial_bookings: {
         Row: {
           assessment_score: number
+          age_group: string | null
           child_age: number
           child_name: string
           created_at: string
           english_experience: string
+          english_level: string | null
           guardian_confirmed_at: string
           id: string
           idempotency_key: string | null
@@ -3019,8 +3021,10 @@ export type Database = {
           parent_name: string
           parent_notes: string | null
           parent_phone: string | null
+          percentage: number | null
           preferred_language: string
           preliminary_recommendation: string
+          correct_answers: number | null
           privacy_accepted_at: string
           school_grade: string
           selected_date: string
@@ -3028,15 +3032,20 @@ export type Database = {
           status: Database["public"]["Enums"]["trial_booking_status"]
           teacher_confirmed_direction: string | null
           teacher_confirmed_level: string | null
+          recommended_group: string | null
+          test_version: string | null
+          total_questions: number | null
           timezone: string
           updated_at: string
         }
         Insert: {
           assessment_score: number
+          age_group?: string | null
           child_age: number
           child_name: string
           created_at?: string
           english_experience: string
+          english_level?: string | null
           guardian_confirmed_at: string
           id?: string
           idempotency_key?: string | null
@@ -3048,8 +3057,10 @@ export type Database = {
           parent_name: string
           parent_notes?: string | null
           parent_phone?: string | null
+          percentage?: number | null
           preferred_language: string
           preliminary_recommendation: string
+          correct_answers?: number | null
           privacy_accepted_at: string
           school_grade: string
           selected_date: string
@@ -3057,15 +3068,20 @@ export type Database = {
           status?: Database["public"]["Enums"]["trial_booking_status"]
           teacher_confirmed_direction?: string | null
           teacher_confirmed_level?: string | null
+          recommended_group?: string | null
+          test_version?: string | null
+          total_questions?: number | null
           timezone?: string
           updated_at?: string
         }
         Update: {
           assessment_score?: number
+          age_group?: string | null
           child_age?: number
           child_name?: string
           created_at?: string
           english_experience?: string
+          english_level?: string | null
           guardian_confirmed_at?: string
           id?: string
           idempotency_key?: string | null
@@ -3077,8 +3093,10 @@ export type Database = {
           parent_name?: string
           parent_notes?: string | null
           parent_phone?: string | null
+          percentage?: number | null
           preferred_language?: string
           preliminary_recommendation?: string
+          correct_answers?: number | null
           privacy_accepted_at?: string
           school_grade?: string
           selected_date?: string
@@ -3086,6 +3104,9 @@ export type Database = {
           status?: Database["public"]["Enums"]["trial_booking_status"]
           teacher_confirmed_direction?: string | null
           teacher_confirmed_level?: string | null
+          recommended_group?: string | null
+          test_version?: string | null
+          total_questions?: number | null
           timezone?: string
           updated_at?: string
         }
@@ -3094,7 +3115,9 @@ export type Database = {
       units: {
         Row: {
           created_at: string
+          emoji: string | null
           id: string
+          image_path: string | null
           title: string
           unit_number: number
           updated_at: string
@@ -3102,7 +3125,9 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          emoji?: string | null
           id?: string
+          image_path?: string | null
           title: string
           unit_number?: number
           updated_at?: string
@@ -3110,7 +3135,9 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          emoji?: string | null
           id?: string
+          image_path?: string | null
           title?: string
           unit_number?: number
           updated_at?: string
@@ -3223,6 +3250,33 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_tutor_conversations: {
+        Row: {
+          created_at: string
+          id: string
+          messages: Json
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          messages?: Json
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          messages?: Json
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       teacher_student_progress: {
@@ -3259,6 +3313,22 @@ export type Database = {
       }
     }
     Functions: {
+      get_daily_reward_status: { Args: { _present?: boolean }; Returns: Json };
+      claim_daily_reward: { Args: Record<PropertyKey, never>; Returns: Json };
+      meet_save: {
+        Args: { _title: string; _description: string; _teacher_id: string; _type: string; _scheduled_at: string; _duration: number; _students: string[]; _id?: string; _version?: number; _schedule_id?: string }
+        Returns: string
+      }
+      meet_transition: { Args: { _id: string; _version: number; _status: string }; Returns: undefined }
+      meet_list: { Args: { _room?: string; _offset?: number }; Returns: Json }
+      meet_people: { Args: Record<PropertyKey, never>; Returns: Json }
+      meet_join: { Args: { _id: string; _connection_id: string; _camera?: boolean; _microphone?: boolean }; Returns: Json }
+      meet_heartbeat: { Args: { _id: string; _connection_id: string; _camera: boolean; _microphone: boolean; _hand: boolean; _sharing: boolean }; Returns: Json }
+      meet_roster: { Args: { _id: string; _connection_id: string }; Returns: Json }
+      meet_signal: { Args: { _id: string; _connection_id: string; _target: string | null; _event: string; _payload: Json }; Returns: undefined }
+      meet_control: { Args: { _id: string; _connection_id: string; _target: string; _action: string }; Returns: undefined }
+      meet_leave: { Args: { _id: string; _connection_id: string }; Returns: undefined }
+
       adjust_subscription_lessons_remaining: {
         Args: {
           p_idempotency_key: string

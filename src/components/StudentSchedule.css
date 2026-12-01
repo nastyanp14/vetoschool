@@ -1,0 +1,62 @@
+.student-schedule{--ss-ink:#7e22ce;--ss-muted:#9569b5;--ss-line:#eddffc;--ss-surface:#ffffffbf;color:var(--ss-ink);font-family:'Nunito',sans-serif}
+.student-schedule-surface{padding:20px;border:1px solid #ffffffdd;border-radius:28px;background:var(--ss-surface);box-shadow:0 14px 36px #a855f70d}
+.student-schedule-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:6px;border-radius:24px;background:#f4ebfc;margin-bottom:22px;width:fit-content;max-width:100%}
+.student-schedule-tabs button{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:10px 18px;border:0;border-radius:999px;color:#9b65be;background:transparent;font-size:14px;font-weight:800;cursor:pointer;transition:background .2s,color .2s,box-shadow .2s}
+.student-schedule-tabs button[aria-pressed=true]{color:#fff;background:linear-gradient(110deg,#bc73e8,#9860e6);box-shadow:0 5px 14px #a855f72b}
+.student-schedule-tabs b{display:grid;min-width:24px;height:24px;padding:0 5px;place-items:center;border-radius:999px;background:#e7d7f4;font-size:12px;color:#8e55b1}
+.student-schedule-tabs button[aria-pressed=true] b{background:#ffffff30;color:#fff}
+.student-schedule-tabs button:hover:not([aria-pressed=true]){background:#eadcf6}
+.student-schedule-notice{display:flex;align-items:flex-start;gap:9px;margin:0 4px 20px;color:var(--ss-muted);font-size:12px;line-height:1.6}
+.student-schedule-notice svg{flex-shrink:0;margin-top:2px}
+.student-schedule-list{display:grid;gap:14px;list-style:none;margin:0;padding:0}
+.student-schedule-card{display:grid;grid-template-columns:86px minmax(0,1fr) 115px minmax(145px,auto);align-items:center;gap:22px;padding:22px;border:1px solid var(--ss-line);border-radius:24px;background:linear-gradient(120deg,#fffaff,#faf8ff);min-width:0}
+.student-schedule-card[data-next=true]{border-color:#d7b9f7;background:linear-gradient(115deg,#faf1ff,#fffaff 58%,#f0f5ff);box-shadow:0 6px 20px #a855f70a}
+.student-schedule-date{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:104px;padding:10px 5px;border:1px solid #ead5fc;border-radius:20px;background:linear-gradient(145deg,#f4ddfa,#e8e0ff);text-align:center;color:#8d45c9}
+.student-schedule-date>span{font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.06em}
+.student-schedule-date strong{font-family:'Fredoka','Nunito',sans-serif;font-size:34px;line-height:1.15;font-weight:800;margin:2px 0}
+.student-schedule-date small{font-size:10px;font-weight:700;line-height:1.3}
+.student-schedule-lesson{min-width:0}
+.student-schedule-next{display:block;margin-bottom:6px;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.09em;color:#ab6cd7}
+.student-schedule-lesson h3{margin:0;color:var(--ss-ink);font-family:'Fredoka','Nunito',sans-serif;font-size:20px;font-weight:800;line-height:1.35;overflow-wrap:anywhere}
+.student-schedule-weekday{margin:5px 0 0;font-size:14px;font-weight:800;text-transform:capitalize}
+.student-schedule-teacher{display:flex;align-items:flex-start;gap:6px;margin:7px 0 0;color:var(--ss-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.student-schedule-teacher svg{flex-shrink:0;margin-top:2px}
+.student-schedule-teacher strong{color:var(--ss-ink);font-weight:800}
+.student-schedule-format{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:7px 0 0;color:var(--ss-muted);font-size:12px;line-height:1.5}
+.student-schedule-time{align-self:center}
+.student-schedule-time>span{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--ss-muted);margin-bottom:4px}
+.student-schedule-time time{font-family:'Fredoka','Nunito',sans-serif;font-size:26px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;line-height:1.3}
+.student-schedule-actions{display:flex;align-items:flex-end;flex-direction:column;gap:12px}
+.student-schedule-status{display:inline-flex;align-items:center;justify-content:center;gap:5px;max-width:100%;padding:6px 10px;border-radius:999px;background:#eee4fa;color:#9b5dca;font-size:11px;font-weight:800;line-height:1.4;text-align:center}
+.student-schedule-card[data-state=completed] .student-schedule-date{border-color:#d0efe4;background:linear-gradient(145deg,#e4faf0,#d7f3ec);color:#219e7a}
+.student-schedule-card[data-state=completed] .student-schedule-status{background:#e0f7ed;color:#249777}
+.student-schedule-card[data-state=pending] .student-schedule-status,.student-schedule-card[data-state=rescheduled] .student-schedule-status{background:#fff0db;color:#a27229}
+.student-schedule-card:is([data-state=student_absent],[data-state=teacher_absent],[data-state=cancelled]) .student-schedule-status{background:#fce5ef;color:#bb6588}
+.student-schedule-card[data-state=live] .student-schedule-status{background:#dcf7ed;color:#249777}
+.student-schedule-join{display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:40px;padding:9px 14px;border-radius:999px;background:linear-gradient(110deg,#bc73e8,#9860e6);color:#fff;font-size:12px;font-weight:800;text-decoration:none;box-shadow:0 5px 12px #a855f724}
+.student-schedule :is(button,a):focus-visible{outline:3px solid #b783ec;outline-offset:4px}
+.student-schedule-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:245px;padding:30px 16px;text-align:center}
+.student-schedule-empty>span{display:grid;place-items:center;width:60px;height:60px;border-radius:20px;background:#f2e7fc;color:#b07ada;margin-bottom:16px}
+.student-schedule-empty>span img{display:block;width:42px;height:42px;object-fit:contain}
+.student-schedule-empty h3{font-family:'Fredoka','Nunito',sans-serif;font-size:20px;font-weight:700;margin:0}
+.student-schedule-empty p{font-size:14px;color:var(--ss-muted);max-width:340px;line-height:1.6;margin:9px 0 0}
+.dark .student-schedule{--ss-ink:#f3e8ff;--ss-muted:#c084fc;--ss-line:rgba(168,85,247,.28);--ss-surface:rgba(27,12,47,.72)}
+.dark .student-schedule-surface{border-color:var(--ss-line);box-shadow:0 18px 55px rgba(3,1,12,.22)}
+.dark .student-schedule-tabs{background:#ffffff08}
+.dark .student-schedule-tabs button{color:#d6b6ec}
+.dark .student-schedule-tabs button:hover:not([aria-pressed=true]){background:#ffffff10}
+.dark .student-schedule-tabs b{background:#523366;color:#e6c9fa}
+.dark .student-schedule-tabs button[aria-pressed=true]{color:white}
+.dark .student-schedule-card{background:linear-gradient(135deg,rgba(49,23,76,.78),rgba(28,12,49,.82)) rgba(27,12,47,.72)}
+.dark .student-schedule-card[data-next=true]{background:linear-gradient(135deg,#361954,#211038);border-color:#a855f77a}
+.dark .student-schedule-date{background:linear-gradient(145deg,#57356a,#41316a);border-color:#a76dc344;color:#ead3ff}
+.dark .student-schedule-next{color:#d09cf2}
+.dark .student-schedule-status{background:#523366;color:#e6c9fa}
+.dark .student-schedule-card[data-state=completed] .student-schedule-date{background:linear-gradient(145deg,#214f48,#203c3a);border-color:#58b99844;color:#93e6c8}
+.dark .student-schedule-card:is([data-state=completed],[data-state=live]) .student-schedule-status{background:#224a40;color:#94e4c3}
+.dark .student-schedule-card:is([data-state=pending],[data-state=rescheduled]) .student-schedule-status{background:#52422b;color:#f2d59f}
+.dark .student-schedule-card:is([data-state=student_absent],[data-state=teacher_absent],[data-state=cancelled]) .student-schedule-status{background:#573344;color:#f1bad1}
+.dark .student-schedule-empty>span{background:#48305f;color:#d3abef}
+@media(max-width:900px){.student-schedule-card{grid-template-columns:76px minmax(0,1fr) 105px;gap:16px;padding:18px}.student-schedule-actions{grid-column:2/-1;flex-direction:row;align-items:center;justify-content:space-between}.student-schedule-date{grid-row:1/3}.student-schedule-time time{font-size:24px}}
+@media(max-width:540px){.student-schedule-surface{padding:12px;border-radius:24px}.student-schedule-tabs{width:100%;gap:4px;padding:4px;border-radius:20px}.student-schedule-tabs button{flex:1;padding:9px 6px;gap:5px;font-size:11px;min-width:0}.student-schedule-tabs button svg{display:none}.student-schedule-tabs b{min-width:20px;height:20px;font-size:10px}.student-schedule-notice{font-size:11px}.student-schedule-card{grid-template-columns:62px minmax(0,1fr);gap:12px;padding:14px;border-radius:20px}.student-schedule-date{min-height:98px;border-radius:16px;grid-row:1/3}.student-schedule-date strong{font-size:30px}.student-schedule-date small{font-size:9px}.student-schedule-lesson h3{font-size:17px}.student-schedule-weekday{font-size:12px}.student-schedule-format,.student-schedule-teacher{font-size:10px}.student-schedule-time{grid-column:2;display:flex;align-items:center;gap:10px}.student-schedule-time>span{font-size:10px;margin:0}.student-schedule-time time{font-size:22px}.student-schedule-actions{grid-column:1/-1;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--ss-line)}.student-schedule-join{font-size:11px;padding:8px 11px}.student-schedule-next{font-size:9px}.student-schedule-empty h3{font-size:18px}}
+@media(prefers-reduced-motion:reduce){.student-schedule *{transition:none!important}}

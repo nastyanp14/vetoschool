@@ -1,0 +1,93 @@
+.teacher-live-send { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 11px 18px; border: 1px solid transparent; border-radius: 999px; background: linear-gradient(110deg,#ba55ee,#9642ed); color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 7px 16px #a855f726; }
+@media (hover: hover) {
+  .teacher-live-send:hover:not(:disabled) { box-shadow: 0 9px 20px #a855f740; }
+}
+@media (max-width: 760px) { .teacher-live-send { font-size: 11px; } }
+@media (max-width: 480px) { .teacher-live-send { width: 100%; } }
+
+.teacher-live__grid > *, .teacher-live__panel { min-width: 0; }
+.teacher-live button:focus-visible { outline: 3px solid #c392ed; outline-offset: 3px; }
+.teacher-live .teacher-live__session {
+  transition: transform .15s cubic-bezier(.4, 0, .2, 1), border-color .15s, background-color .15s;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .teacher-live .teacher-live__session:hover { transform: scale(1.05); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .teacher-live .teacher-live__session { transition: none; }
+}
+
+/* Scoped overrides take precedence over the dashboard's global dark utility rules. */
+html.dark .teacher-live.dark-panel-soft {
+  /* Match the cards, rows and typography on TeacherOverviewStats. */
+  --live-ink: #f1e5ff;
+  --live-muted: #c4a8df;
+  --live-line: #aa79d04d;
+  --live-panel: rgba(35, 18, 60, 0.65);
+  color-scheme: dark;
+  overflow: visible;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none !important;
+  backdrop-filter: none;
+}
+html.dark .teacher-live .teacher-live__grid { padding: 0; }
+html.dark .teacher-live :is(h2,h3,.text-purple-700) { color: var(--live-ink) !important; }
+html.dark .teacher-live :is(.text-purple-400,.text-purple-300) { color: var(--live-muted) !important; }
+html.dark .teacher-live .teacher-live__panel {
+  border-color: rgba(168, 85, 247, 0.18) !important;
+  border-radius: 28px;
+  background: var(--live-panel) !important;
+  box-shadow: inset 0 1px 0 #ffffff0a;
+}
+html.dark .teacher-live .teacher-live__refresh {
+  background: #ffffff10 !important;
+  color: #d98bff !important;
+}
+html.dark .teacher-live .teacher-live__refresh:hover { background: #b398e82b !important; }
+html.dark .teacher-live .teacher-live__session {
+  border-color: var(--live-line) !important;
+  background: #ffffff09 !important;
+  box-shadow: none;
+}
+html.dark .teacher-live .teacher-live__session:hover { background: #ffffff10 !important; border-color: #aa79d080 !important; }
+html.dark .teacher-live .teacher-live__session[aria-pressed='true'] {
+  border-color: #aa79d080 !important;
+  background: linear-gradient(110deg, #ffffff0e, #c286ef0d) !important;
+  box-shadow: 0 3px 9px #9e5ecb20;
+}
+html.dark .teacher-live .teacher-live__status { background: #23483e !important; color: #a3ebc9 !important; }
+html.dark .teacher-live .teacher-live__input {
+  border-width: 1px;
+  border-color: var(--live-line) !important;
+  background: #ffffff09 !important;
+  color: var(--live-ink) !important;
+  caret-color: #e1b3fc;
+}
+html.dark .teacher-live .teacher-live__input::placeholder { color: var(--live-muted); opacity: 1; }
+html.dark .teacher-live .teacher-live__input:focus { border-color: #d88dff !important; background: #ffffff0e !important; }
+html.dark .teacher-live .teacher-live__input:disabled { color: var(--live-muted) !important; cursor: not-allowed; }
+html.dark .teacher-live .teacher-live-send { background: linear-gradient(105deg, #b86bfa, #9835e9); box-shadow: none; }
+html.dark .teacher-live .teacher-live-send:disabled { background: #b398e82b; color: var(--live-muted); opacity: 1; box-shadow: none; }
+html.dark .teacher-live .teacher-live__event {
+  --event-icon: #d88dff;
+  background: #ffffff09 !important;
+  border-color: var(--live-line) !important;
+}
+html.dark .teacher-live .teacher-live__event[data-tone='hint'] { --event-icon: #ebca8a; }
+html.dark .teacher-live .teacher-live__event[data-tone='wrong'] { --event-icon: #f3acc5; }
+html.dark .teacher-live .teacher-live__event[data-tone='correct'] { --event-icon: #59d3c5; }
+html.dark .teacher-live .teacher-live__event svg { color: var(--event-icon) !important; }
+html.dark .teacher-live .teacher-live__empty > div { background: #ffffff09 !important; border-color: var(--live-line) !important; color: var(--live-muted) !important; box-shadow: none; }
+html.dark .teacher-live .teacher-live__error { background: #3c3027 !important; border-color: #927443 !important; color: #f1d6a2; }
+html.dark .teacher-live .teacher-live__error button { background: #54412f !important; border-color: #927443 !important; color: #f1d6a2 !important; }
+html.dark .teacher-live .teacher-live__events { scrollbar-width: thin; scrollbar-color: #795695 transparent; }
+html.dark .teacher-live .teacher-live__events::-webkit-scrollbar { width: 6px; }
+html.dark .teacher-live .teacher-live__events::-webkit-scrollbar-track { background: transparent; }
+html.dark .teacher-live .teacher-live__events::-webkit-scrollbar-thumb { border-radius: 99px; background: #795695; }
+
+@media (max-width: 639px) {
+  html.dark .teacher-live .teacher-live__panel { border-radius: 24px; }
+  .teacher-live__input { font-size: 16px; }
+  .teacher-live__event > div { flex-wrap: wrap; }
+}

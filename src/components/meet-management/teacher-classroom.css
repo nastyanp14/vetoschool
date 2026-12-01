@@ -1,0 +1,26 @@
+/* Reuse student Meet visuals; only lay out the additional teacher controls. */
+.meet-teacher-toolbar { display:flex; align-items:center; gap:16px; }
+.meet-teacher-toolbar .meet-tabs-scroll { flex:1; min-width:0; padding-bottom:2px; }
+.meet-teacher-toolbar .meet-tab-list { justify-content:flex-start; }
+.meet-teacher-create { border-radius:9999px; }
+.meet-teacher-manager .trial-booking-start-button { transition:box-shadow 200ms,filter 200ms; }
+.meet-teacher-actions { display:flex; align-items:center; gap:10px; flex-shrink:0; }
+.meet-teacher-manager .conf-more { width:40px; min-width:40px; min-height:40px; border-radius:50%; border:1px solid var(--meet-line); color:var(--meet-muted); background:transparent; }
+.meet-teacher-manager .conf-more:hover { background:var(--meet-surface); }
+.meet-teacher-manager .meet-meta>span { min-width:0; overflow-wrap:anywhere; }
+.meet-teacher-manager button:disabled { opacity:.5; cursor:default; transform:none; }
+@media(max-width:1100px) {
+  .meet-teacher-toolbar { flex-wrap:wrap; }
+  .meet-teacher-toolbar .meet-tabs-scroll { flex-basis:100%; }
+  .meet-teacher-create { margin-left:auto; }
+  .meet-teacher-manager .meet-card { flex-wrap:wrap; }
+  .meet-teacher-actions { margin-left:auto; }
+}
+@media(max-width:700px) {
+  .meet-teacher-toolbar { gap:12px; }
+  .meet-teacher-create { width:100%; }
+  .meet-card>.meet-teacher-actions { grid-column:1/-1; width:100%; margin:5px 0 0; }
+  .meet-teacher-actions>.meet-button { flex:1; min-width:0; min-height:44px; }
+}
+
+.conf-teacher-footer>.meet-button { flex:1; min-height:48px; padding:12px 16px; border-radius:9999px; font-size:13px; }

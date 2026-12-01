@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    from: mocks.from,
     auth: {
       getSession: mocks.getSession,
       onAuthStateChange: mocks.onAuthStateChange,
@@ -19,7 +20,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
-import { signedUrlFor } from './workbooks';
+import { createUnit, listUnitsForWorkbooks, signedUrlFor, updateLesson } from './workbooks';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -28,6 +29,44 @@ afterEach(() => {
   mocks.onAuthStateChange.mockReset();
   mocks.createSignedUrl.mockReset();
   mocks.from.mockReset();
+});
+
+describe('unit icons', () => {
+  it('persists the photo path and emoji and returns the saved unit', async () => {
+    const saved = { id: 'unit-photo', workbook_id: 'book', title: 'Family', unit_number: 3, emoji: '👪', image_path: 'family.jpg' };
+    const insert = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ single: vi.fn().mockResolvedValue({ data: saved, error: null }) }) });
+    mocks.from.mockReturnValueOnce({ select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: [{ unit_number: 2 }], error: null }) }) }) }) }).mockReturnValueOnce({ insert });
+    expect(await createUnit('book', 'Family', '👪', 'family.jpg')).toMatchObject(saved);
+    expect(insert).toHaveBeenCalledWith({ workbook_id: 'book', title: 'Family', unit_number: 3, emoji: '👪', image_path: 'family.jpg' });
+  });
+
+  it('loads persisted unit photos and emojis for the student view', async () => {
+    const saved = [{ id: 'unit-photo', workbook_id: 'book', title: 'Family', unit_number: 1, emoji: '👪', image_path: 'family.jpg' }];
+    const select = vi.fn().mockReturnValue({ in: vi.fn().mockReturnValue({ order: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: saved, error: null }) }) }) });
+    mocks.from.mockReturnValue({ select });
+    expect(await listUnitsForWorkbooks(['book'])).toEqual([{ ...saved[0], order: 1 }]);
+    expect(select).toHaveBeenCalledWith(expect.stringContaining('emoji,image_path'));
+  });
+});
+
+describe('updateLesson', () => {
+  it('persists a reward within five stars and keeps theory at zero', async () => {
+    const eq = vi.fn().mockResolvedValue({ error: null });
+    const update = vi.fn().mockReturnValue({ eq });
+    mocks.from.mockReturnValue({ update });
+    await updateLesson('practice', { type: 'practice', stars_reward: 3 });
+    expect(update).toHaveBeenLastCalledWith({ type: 'practice', stars_reward: 3 });
+    await updateLesson('practice', { stars_reward: 100 });
+    expect(update).toHaveBeenLastCalledWith({ stars_reward: 5 });
+    await updateLesson('theory', { type: 'theory', stars_reward: 3 });
+    expect(update).toHaveBeenLastCalledWith({ type: 'theory', stars_reward: 0 });
+  });
+
+  it('reports save failures so the editor can retain changes and allow retry', async () => {
+    const error = { message: 'Unable to save' };
+    mocks.from.mockReturnValue({ update: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ error }) }) });
+    await expect(updateLesson('lesson', { stars_reward: 3 })).rejects.toEqual(error);
+  });
 });
 
 describe('signedUrlFor', () => {

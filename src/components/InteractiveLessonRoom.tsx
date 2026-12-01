@@ -1,21 +1,31 @@
-import { type ImgHTMLAttributes, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { soundsEnabled } from '@/lib/soundPreferences';
+import { UserPortrait } from './UserPortrait';
+import { type ImgHTMLAttributes, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CheckCircle2, ImageIcon, Lightbulb, Mic, RotateCcw, Sparkles, Square, Undo2, Volume2, X, XCircle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CheckCircle2, ImageIcon, Mic, RotateCcw, Sparkles, Square, Undo2, Volume2, X, XCircle } from 'lucide-react';
 import {
   Lesson, InteractiveTask, completeAssignedInteractiveContent, listTasks, markLessonComplete, signedUrlFor,
 } from '../lib/workbooks';
 import { MechanicType, InteractiveScoreSummary, calculateInteractiveScore } from '../lib/mechanics';
 import {
   LiveSession, abandonLiveSession, completeLiveSession, recordLiveEvent, startLiveSession,
-  listLatestTeacherHint, subscribeLiveSessionEvents, updateLiveSession,
+  updateLiveSession,
 } from '../lib/live';
+import { snapshotLiveTaskEvent } from '../lib/liveTaskDetails';
 import TheoryLessonView from './TheoryLessonView';
 import type { Lang } from '../lib/i18n';
 import { supabase } from '@/integrations/supabase/client';
 import { findAvatar } from '../lib/stars';
 import OwlPlayer, { type OwlPlayerState } from './OwlPlayer';
 import { WorkbookAssetImage } from './WorkbookAssetImage';
+import ThemeToggle from './ThemeToggle';
+import StudentAvatar from './StudentAvatar';
+import StudentAccountMenu from './StudentAccountMenu';
+import { getInteractiveAudioContext } from '../lib/interactiveAudioContext';
+import { getTaskVoicePlan, speakingVoiceClip, voiceManager } from '../lib/interactiveVoices';
+import type { VoiceSession } from '../lib/voiceManager';
 
 type TaskTelemetryPayload = Record<string, unknown>;
 type TaskTelemetry = (eventType: string, payload?: TaskTelemetryPayload) => void;
@@ -197,7 +207,6 @@ const roomCopy = {
     exit: 'Выйти',
     theoryLesson: 'Теоретический урок',
     taskProgress: (current: number, total: number) => `Задание ${current} из ${total}`,
-    teacherHint: 'Учитель отправил подсказку',
     loading: 'Загрузка…',
     noTheory: 'Материал теоретического урока пока не добавлен.',
     noTasks: 'В этом уроке пока нет заданий.',
@@ -225,7 +234,6 @@ const roomCopy = {
     exit: 'Exit',
     theoryLesson: 'Theory lesson',
     taskProgress: (current: number, total: number) => `Task ${current} of ${total}`,
-    teacherHint: 'The teacher sent a hint',
     loading: 'Loading…',
     noTheory: 'Theory material has not been added yet.',
     noTasks: 'This lesson has no tasks yet.',
@@ -253,7 +261,6 @@ const roomCopy = {
     exit: 'Вийти',
     theoryLesson: 'Теоретичний урок',
     taskProgress: (current: number, total: number) => `Завдання ${current} з ${total}`,
-    teacherHint: 'Учитель надіслав підказку',
     loading: 'Завантаження…',
     noTheory: 'Матеріал теоретичного уроку ще не додано.',
     noTasks: 'У цьому уроці поки немає завдань.',
@@ -346,7 +353,6 @@ const taskCopy = {
     defaultPrompt: 'Скажи ответ вслух',
     picturePrompt: 'Посмотри на картинку и скажи, что это.',
     answerHidden: 'Ответ скрыт. Попробуй ещё раз.',
-    hintAnswer: 'Подсказка',
     missingExpected: 'Правильный ответ не добавлен в задании.',
   },
   en: {
@@ -402,7 +408,6 @@ const taskCopy = {
     defaultPrompt: 'Say the answer out loud',
     picturePrompt: 'Look at the picture and say what it is.',
     answerHidden: 'The answer stays hidden. Try again.',
-    hintAnswer: 'Hint',
     missingExpected: 'The correct answer has not been added to this task.',
   },
   ua: {
@@ -458,7 +463,6 @@ const taskCopy = {
     defaultPrompt: 'Скажи відповідь уголос',
     picturePrompt: 'Подивись на картинку і скажи, що це.',
     answerHidden: 'Відповідь прихована. Спробуй ще раз.',
-    hintAnswer: 'Підказка',
     missingExpected: 'Правильну відповідь не додано до завдання.',
   },
 } as const;
@@ -466,33 +470,20 @@ type TaskCopy = Record<keyof typeof taskCopy.ru, string>;
 
 function TaskActionBar({
   copy,
-  onHint,
   onReset,
   resetDisabled = false,
   className = '',
   resetClassName = '',
-  centerContent = null,
 }: {
   copy: TaskCopy;
-  onHint?: () => void;
   onReset?: () => void;
   resetDisabled?: boolean;
   className?: string;
   resetClassName?: string;
-  centerContent?: ReactNode;
 }) {
   return (
     <div className={`mt-[clamp(0.75rem,1.6vh,1.2rem)] flex items-center justify-between gap-3 px-[clamp(0.2rem,1.2vw,1.45rem)] ${className}`}>
-      <button
-        type="button"
-        onClick={onHint}
-        className="inline-flex min-h-[2.35rem] items-center gap-2 rounded-full border border-purple-100 bg-white px-4 py-2 font-display text-sm font-bold text-indigo-800 shadow-[0_8px_18px_rgba(139,92,246,0.10)] transition hover:-translate-y-0.5 hover:border-yellow-200 dark:border-purple-800 dark:bg-[#2b1a3d] dark:text-purple-100"
-      >
-        <span className="text-lg leading-none">💡</span> {copy.hintAnswer}
-      </button>
-      <div className="flex min-w-0 flex-1 items-center justify-center">
-        {centerContent}
-      </div>
+      <div className="flex-1" />
       <button
         type="button"
         onClick={onReset}
@@ -505,92 +496,168 @@ function TaskActionBar({
   );
 }
 
-function TaskHintBubble({
-  hint,
-  label = 'Подсказка',
-  className = '',
-  iconClassName = '-my-4 h-20 w-20',
-}: {
-  hint?: string;
-  label?: string;
-  className?: string;
-  iconClassName?: string;
-}) {
-  if (!hint) return null;
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      className={`mx-auto flex min-h-[3.45rem] max-w-[36rem] items-center gap-2 rounded-[1.15rem] border border-purple-200 bg-purple-50/85 px-4 py-0 text-left font-body text-[clamp(0.95rem,1.35vw,1.12rem)] font-medium leading-snug text-indigo-900 shadow-sm dark:border-purple-700 dark:bg-purple-950/40 dark:text-purple-100 ${className}`}
-    >
-      <img src="/ui/fill-blank-bulb.png" alt="" className={`${iconClassName} shrink-0 object-contain`} />
-      <span><strong className="font-display font-semibold text-purple-700 dark:text-purple-100">{label}:</strong> {hint}</span>
-    </motion.div>
-  );
+type InteractiveSound = 'click' | 'correct' | 'wrong' | 'correctMatch' | 'wrongMatch' | 'gameComplete' | 'taskComplete' | 'newTask' | 'owlAppearance';
+const interactiveSoundUrls: Record<InteractiveSound, string> = {
+  click: '/sounds/button-click.mp3',
+  correct: '/sounds/correct-answer.mp3',
+  wrong: '/sounds/incorrect-answer.mp3',
+  correctMatch: '/sounds/correct-match.mp3',
+  wrongMatch: '/sounds/incorrect-match.mp3',
+  gameComplete: '/sounds/game-complete.mp3',
+  taskComplete: '/sounds/task-complete.mp3',
+  newTask: '/sounds/new-task.mp3?v=trimmed',
+  owlAppearance: '/sounds/owl-appearance.mp3',
+};
+const interactiveSoundPlayers = new Map<InteractiveSound, HTMLAudioElement>();
+const interactiveSoundBuffers = new Map<InteractiveSound, AudioBuffer>();
+const interactiveSoundBufferLoads = new Map<InteractiveSound, Promise<void>>();
+let activeInteractiveSound: HTMLAudioElement | null = null;
+let activeInteractiveSource: AudioBufferSourceNode | null = null;
+let activeInteractivePlaybackDone: (() => void) | null = null;
+let activeInteractivePlaybackId = 0;
+let activeOwlIntroSound: HTMLAudioElement | null = null;
+
+function preloadInteractiveSoundBuffer(kind: InteractiveSound) {
+  const context = getInteractiveAudioContext();
+  if (!context || interactiveSoundBuffers.has(kind)) return Promise.resolve();
+  const existingLoad = interactiveSoundBufferLoads.get(kind);
+  if (existingLoad) return existingLoad;
+  const load = fetch(interactiveSoundUrls[kind])
+    .then(response => response.arrayBuffer())
+    .then(data => context.decodeAudioData(data))
+    .then(buffer => { interactiveSoundBuffers.set(kind, buffer); })
+    .catch(() => undefined);
+  interactiveSoundBufferLoads.set(kind, load);
+  return load;
 }
 
-function playFeedbackSound(kind: 'correct' | 'wrong') {
-  try {
-    const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioContextClass) return;
-    const context = new AudioContextClass();
-    const master = context.createGain();
-    master.gain.setValueAtTime(0.0001, context.currentTime);
-    master.gain.exponentialRampToValueAtTime(kind === 'correct' ? 0.28 : 0.23, context.currentTime + 0.02);
-    master.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.7);
-    master.connect(context.destination);
-    const notes = kind === 'correct' ? [523.25, 659.25, 783.99, 1046.5] : [220, 196, 164.81];
-    notes.forEach((frequency, index) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      const start = context.currentTime + index * (kind === 'correct' ? 0.075 : 0.105);
-      oscillator.type = kind === 'correct' ? 'triangle' : 'sawtooth';
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(kind === 'correct' ? 0.18 : 0.1, start + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'correct' ? 0.28 : 0.24));
-      oscillator.connect(gain).connect(master);
-      oscillator.start(start);
-      oscillator.stop(start + 0.34);
-    });
-    window.setTimeout(() => context.close(), 1000);
-  } catch {
-    // Sound feedback is optional when a browser blocks Web Audio.
-  }
+function preloadInteractiveSounds() {
+  (Object.keys(interactiveSoundUrls) as InteractiveSound[]).forEach(kind => {
+    void preloadInteractiveSoundBuffer(kind);
+    if (typeof Audio !== 'undefined' && !interactiveSoundPlayers.has(kind)) {
+      const audio = new Audio(interactiveSoundUrls[kind]);
+      audio.preload = 'auto';
+      audio.volume = 0.8;
+      interactiveSoundPlayers.set(kind, audio);
+      audio.load();
+    }
+  });
 }
 
-function playButtonSound(kind: 'check' | 'study' | 'task') {
-  try {
-    const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioContextClass) return;
-    const context = new AudioContextClass();
-    const master = context.createGain();
-    master.gain.setValueAtTime(0.0001, context.currentTime);
-    master.gain.exponentialRampToValueAtTime(kind === 'study' ? 0.24 : 0.18, context.currentTime + 0.018);
-    master.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.62);
-    master.connect(context.destination);
-    const notes = kind === 'study'
-      ? [392, 523.25, 659.25, 783.99]
-      : kind === 'task'
-        ? [587.33, 739.99, 880]
-        : [440, 554.37];
-    notes.forEach((frequency, index) => {
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      const start = context.currentTime + index * 0.065;
-      oscillator.type = kind === 'check' ? 'square' : 'sine';
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(kind === 'study' ? 0.12 : 0.08, start + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
-      oscillator.connect(gain).connect(master);
-      oscillator.start(start);
-      oscillator.stop(start + 0.22);
-    });
-    window.setTimeout(() => context.close(), 850);
-  } catch {
-    // Optional UI sound.
+function playOwlAppearanceAlongsideInstruction() {
+  if (!soundsEnabled()) return;
+  stopOwlAppearanceAlongsideInstruction();
+  const audio = interactiveSoundPlayers.get('owlAppearance');
+  if (!audio) return;
+  audio.currentTime = 0;
+  audio.volume = 0.35;
+  audio.onended = () => {
+    if (activeOwlIntroSound === audio) {
+      audio.volume = 0.8;
+      activeOwlIntroSound = null;
+    }
+  };
+  activeOwlIntroSound = audio;
+  void audio.play().catch(() => {
+    if (activeOwlIntroSound === audio) {
+      audio.volume = 0.8;
+      activeOwlIntroSound = null;
+    }
+  });
+}
+
+function stopOwlAppearanceAlongsideInstruction() {
+  if (!activeOwlIntroSound) return;
+  activeOwlIntroSound.pause();
+  activeOwlIntroSound.currentTime = 0;
+  activeOwlIntroSound.volume = 0.8;
+  activeOwlIntroSound.onended = null;
+  activeOwlIntroSound = null;
+}
+
+function stopInteractiveSound() {
+  activeInteractivePlaybackId += 1;
+  if (activeInteractiveSound) activeInteractiveSound.pause();
+  if (activeInteractiveSound) activeInteractiveSound.currentTime = 0;
+  activeInteractiveSound = null;
+  if (activeInteractiveSource) {
+    activeInteractiveSource.onended = null;
+    try { activeInteractiveSource.stop(); } catch { /* already stopped */ }
   }
+  activeInteractiveSource = null;
+  const resolvePlayback = activeInteractivePlaybackDone;
+  activeInteractivePlaybackDone = null;
+  resolvePlayback?.();
+}
+
+function playInteractiveSound(kind: InteractiveSound): Promise<void> {
+  if (!soundsEnabled()) return Promise.resolve();
+  stopInteractiveSound();
+  const playbackId = activeInteractivePlaybackId;
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (activeInteractivePlaybackId === playbackId) {
+        activeInteractivePlaybackDone = null;
+        activeInteractiveSource = null;
+        activeInteractiveSound = null;
+      }
+      resolve();
+    };
+    activeInteractivePlaybackDone = finish;
+
+    const playFallback = () => {
+      if (playbackId !== activeInteractivePlaybackId) return finish();
+      if (typeof Audio === 'undefined') return finish();
+      let audio = interactiveSoundPlayers.get(kind);
+      if (!audio) {
+        audio = new Audio(interactiveSoundUrls[kind]);
+        audio.preload = 'auto';
+        audio.volume = 0.8;
+        interactiveSoundPlayers.set(kind, audio);
+      }
+      activeInteractiveSound = audio;
+      audio.onended = finish;
+      audio.onerror = finish;
+      try {
+        audio.currentTime = 0;
+        void audio.play().catch(finish);
+      } catch {
+        finish();
+      }
+    };
+
+    const context = getInteractiveAudioContext();
+    const buffer = interactiveSoundBuffers.get(kind);
+    if (!context || !buffer) return playFallback();
+
+    const start = () => {
+      if (playbackId !== activeInteractivePlaybackId) return finish();
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = buffer;
+      gain.gain.value = 0.8;
+      source.connect(gain).connect(context.destination);
+      activeInteractiveSource = source;
+      source.onended = finish;
+      try { source.start(); } catch { finish(); }
+    };
+    if (context.state === 'running') start();
+    else void context.resume().then(start).catch(playFallback);
+  });
+}
+
+function playFeedbackSound(kind: 'correct' | 'wrong', mechanic?: unknown) {
+  const sound = mechanic === 'word_lego' || mechanic === 'matching'
+    ? kind === 'correct' ? 'correctMatch' : 'wrongMatch'
+    : kind;
+  playInteractiveSound(sound);
+}
+
+function playButtonSound(_kind: 'check') {
+  playInteractiveSound('click');
 }
 
 function playCompletionSound() {
@@ -784,7 +851,7 @@ function CompletionCelebration({ stars, summary, showScore, copy, onExit }: { st
 
         <button
           onClick={onExit}
-          className="student-accent-gradient mt-[clamp(1rem,2.4vh,1.65rem)] inline-flex min-h-[clamp(3.05rem,5.6vh,4rem)] items-center justify-center gap-4 rounded-[1.25rem] px-[clamp(2.25rem,4.8vw,4.1rem)] font-display text-[clamp(1.02rem,1.5vw,1.32rem)] font-semibold text-white shadow-[0_14px_28px_rgba(139,92,246,0.24)] transition hover:-translate-y-0.5 hover:shadow-[0_18px_34px_rgba(139,92,246,0.3)]"
+          className="trial-booking-start-button shop-button-static-gradient relative mt-[clamp(1rem,2.4vh,1.65rem)] inline-flex min-h-[clamp(3.05rem,5.6vh,4rem)] items-center justify-center gap-4 overflow-hidden rounded-full px-[clamp(2.25rem,4.8vw,4.1rem)] font-display text-[clamp(1.02rem,1.5vw,1.32rem)] font-semibold text-white"
         >
           {copy.toMap}
           <ArrowRight className="h-6 w-6" />
@@ -886,16 +953,6 @@ function HighlightedSpeechTarget({ target, transcript }: { target: string; trans
   );
 }
 
-function speakText(text: string, lang: Lang) {
-  if (!('speechSynthesis' in window) || !text.trim()) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = lang === 'ua' ? 'uk-UA' : lang === 'ru' ? 'ru-RU' : 'en-US';
-  utterance.rate = 0.86;
-  utterance.volume = 1;
-  window.speechSynthesis.speak(utterance);
-}
-
 function speakingModeLabel(copy: TaskCopy, mode: SpeakingMode) {
   return {
     repeat_word: copy.repeatWord,
@@ -918,7 +975,10 @@ function defaultSpeakingPrompt(copy: TaskCopy, mode: SpeakingMode) {
   }[mode];
 }
 
-function SpeakingPracticeTask({ payload, onDone, onEvent, lang }: { payload: SpeakingPayload; onDone: () => void; onEvent: TaskTelemetry; lang: Lang }) {
+function SpeakingPracticeTask({ payload, onDone, onEvent, lang, onPlayPrompt, onStopVoice }: {
+  payload: SpeakingPayload; onDone: () => void; onEvent: TaskTelemetry; lang: Lang;
+  onPlayPrompt: (text: string, lang: Lang) => void; onStopVoice: () => void;
+}) {
   const copy = taskCopy[lang] || taskCopy.ru;
   const mode = (payload?.mode || 'repeat_word') as SpeakingMode;
   const target = String(payload?.target || '').trim();
@@ -926,7 +986,6 @@ function SpeakingPracticeTask({ payload, onDone, onEvent, lang }: { payload: Spe
   const prompt = rawPrompt === 'Say the word' && !['repeat_word', 'read_sentence'].includes(mode) ? '' : rawPrompt;
   const seconds = Math.max(5, Math.min(60, Number(payload?.seconds) || (mode === 'speak_20_seconds' ? 20 : 12)));
   const image = String(payload?.image || '').trim();
-  const audio = String(payload?.audio || '').trim();
   const expectedText = (() => {
     if (mode === 'repeat_word' || mode === 'read_sentence') return target || prompt;
     if (mode === 'name_picture' || mode === 'answer_question') return target;
@@ -942,8 +1001,6 @@ function SpeakingPracticeTask({ payload, onDone, onEvent, lang }: { payload: Spe
   const [recording, setRecording] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [hint, setHint] = useState('');
-  const [hintRevealed, setHintRevealed] = useState(false);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [remaining, setRemaining] = useState(seconds);
   const [attempted, setAttempted] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -958,31 +1015,13 @@ function SpeakingPracticeTask({ payload, onDone, onEvent, lang }: { payload: Spe
         ? copy.soundPronunciation
         : copy.retryPronunciation;
   const showAnswer = Boolean(expectedText) && (!hidesAnswerInitially || score?.result === 'great');
-  const visibleAnswer = Boolean(expectedText) && (showAnswer || hintRevealed);
-  const pronunciationHint = score?.tricky
-    ? `${copy.trickyPart}: ${score.tricky}`
-    : (prompt || visiblePrompt || copy.defaultPrompt);
+  const visibleAnswer = Boolean(expectedText) && showAnswer;
 
   useEffect(() => () => {
     recognitionRef.current?.stop?.();
     if (timerRef.current) window.clearInterval(timerRef.current);
     micStreamRef.current?.getTracks().forEach(track => track.stop());
   }, []);
-
-  useEffect(() => {
-    setHintRevealed(false);
-  }, [mode, expectedText]);
-
-  useEffect(() => {
-    let alive = true;
-    if (!audio) {
-      setAudioUrl(null);
-      return;
-    }
-    if (/^(https?:|data:|blob:)/.test(audio)) setAudioUrl(audio);
-    else signedUrlFor(audio, 3600).then(url => { if (alive) setAudioUrl(url); });
-    return () => { alive = false; };
-  }, [audio]);
 
   const stop = () => {
     recognitionRef.current?.stop?.();
@@ -994,27 +1033,19 @@ function SpeakingPracticeTask({ payload, onDone, onEvent, lang }: { payload: Spe
     micStreamRef.current = null;
   };
 
-  const playPromptAudio = () => {
-    const textToSpeak = expectedText || prompt || visiblePrompt;
-    if (audioUrl) {
-      const audioElement = new Audio(audioUrl);
-      audioElement.volume = 1;
-      audioElement.play().catch(() => undefined);
-      return;
-    }
-    speakText(textToSpeak, lang);
-  };
+  const playPromptAudio = () => onPlayPrompt(expectedText || prompt || visiblePrompt, lang);
 
   const resetTask = () => {
+    onStopVoice();
     stop();
     setTranscript('');
     setHint('');
-    setHintRevealed(false);
     setAttempted(false);
     setRemaining(seconds);
   };
 
   const start = async () => {
+    onStopVoice();
     const SpeechRecognitionClass = getSpeechRecognitionConstructor();
     if (!SpeechRecognitionClass) {
       setHint(copy.micUnsupported);
@@ -1164,22 +1195,8 @@ function SpeakingPracticeTask({ payload, onDone, onEvent, lang }: { payload: Spe
         </div>
       </div>
 
-      <div className={`${hintRevealed ? 'grid items-center gap-2 lg:grid-cols-[1fr_auto]' : 'flex justify-center lg:justify-end'}`}>
-        <AnimatePresence initial={false}>
-          {hintRevealed && (
-            <div>
-              <TaskHintBubble
-                hint={pronunciationHint}
-                label={copy.hintAnswer}
-                className="max-w-full"
-              />
-            </div>
-          )}
-        </AnimatePresence>
+      <div className="flex justify-center lg:justify-end">
         <div className="flex flex-wrap justify-center gap-2 lg:justify-end">
-          <button type="button" onClick={() => { setHintRevealed(true); onEvent('hint_requested', { mechanic: 'speaking_practice', mode }); }} className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 font-body text-sm font-black text-purple-600 shadow-md shadow-purple-100/50 ring-1 ring-purple-100 transition hover:-translate-y-0.5 hover:bg-purple-50 dark:bg-white/10 dark:text-purple-100 dark:ring-purple-500/25">
-            <Lightbulb className="h-4 w-4 text-yellow-400" /> {copy.hintAnswer}
-          </button>
           <button type="button" onClick={finishSpeakingTask} disabled={!transcript.trim()} style={{ background: speakingActionGradient }} className="inline-flex h-10 items-center gap-2 rounded-xl px-5 font-body text-sm font-black text-white shadow-xl shadow-purple-300/40 transition hover:-translate-y-0.5 hover:shadow-2xl disabled:cursor-not-allowed disabled:opacity-50 dark:shadow-none">
             <CheckCircle2 className="h-4 w-4" /> {copy.check}
           </button>
@@ -1197,7 +1214,6 @@ function MatchingTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
   const [matches, setMatches] = useState<Record<number, number>>({});
   const [wrong, setWrong] = useState<number | null>(null);
   const [wrongLeft, setWrongLeft] = useState<number | null>(null);
-  const [showHint, setShowHint] = useState(false);
   const boardRef = useRef<HTMLDivElement | null>(null);
   const leftRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const rightRefs = useRef<Record<number, HTMLButtonElement | null>>({});
@@ -1324,9 +1340,9 @@ function MatchingTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
         <svg className="pointer-events-none absolute inset-0 z-0 hidden h-full w-full overflow-visible sm:block" aria-hidden="true">
           <defs>
             <linearGradient id="matching-line" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#EFA4DE" />
-              <stop offset="45%" stopColor="#D7A9E9" />
-              <stop offset="100%" stopColor="#B6BDF9" />
+              <stop offset="0%" stopColor="#b54df2" />
+              <stop offset="50%" stopColor="#9742f5" />
+              <stop offset="100%" stopColor="#7040ed" />
             </linearGradient>
             <filter id="matching-line-shadow" x="-20%" y="-80%" width="140%" height="260%">
               <feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#c084fc" floodOpacity="0.28" />
@@ -1347,14 +1363,11 @@ function MatchingTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
                   strokeLinecap="round"
                   strokeWidth="5"
                 />
-                <motion.circle initial={{ scale: 0 }} animate={{ scale: 1 }} cx={line.x1} cy={line.y1} r="7" fill="#EFA4DE" />
-                <motion.circle initial={{ scale: 0 }} animate={{ scale: 1 }} cx={line.x2} cy={line.y2} r="7" fill="#B6BDF9" />
               </g>
             );
           })}
         </svg>
         <div className="relative z-20 space-y-[clamp(0.55rem,1.05vh,0.8rem)]">
-          <div className="pl-4 font-body text-xs font-900 uppercase tracking-wider text-purple-400">A</div>
           {pairs.map((p: any, i: number) => (
             <motion.button key={i} disabled={matches[i] !== undefined}
               animate={wrongLeft === i ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
@@ -1372,7 +1385,6 @@ function MatchingTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
           ))}
         </div>
         <div className="relative z-20 space-y-[clamp(0.55rem,1.05vh,0.8rem)]">
-          <div className="pl-4 font-body text-xs font-900 uppercase tracking-wider text-purple-400">B</div>
           {rights.map((rightIdx: number) => (
             <motion.button key={rightIdx} disabled={matchedRightValues.includes(rightIdx)}
               animate={wrong === rightIdx ? { x: [0, 6, -6, 4, -4, 0] } : { x: 0 }}
@@ -1390,22 +1402,16 @@ function MatchingTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
           ))}
         </div>
       </div>
-      {showHint && <TaskHintBubble hint={String(payload?.hint || '').trim()} label={copy.hintAnswer} />}
       <TaskActionBar
         copy={copy}
-        onHint={() => {
-          setShowHint(true);
-          onEvent('hint_requested', { mechanic: 'matching' });
-        }}
         onReset={() => {
           setSelectedLeft(null);
           setMatches({});
           setWrong(null);
           setWrongLeft(null);
-          setShowHint(false);
           onEvent('reset_requested', { mechanic: 'matching' });
         }}
-        resetDisabled={Object.keys(matches).length === 0 && selectedLeft === null && !showHint}
+        resetDisabled={Object.keys(matches).length === 0 && selectedLeft === null}
       />
     </div>
   );
@@ -1419,7 +1425,6 @@ function WordLegoTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
   const [selectedLeft, setSelectedLeft] = useState<number | null>(null);
   const [built, setBuilt] = useState<{ left: number; right: number }[]>([]);
   const [wrong, setWrong] = useState<number | null>(null);
-  const [showHint, setShowHint] = useState(false);
   const boardRef = useRef<HTMLDivElement | null>(null);
   const leftRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const rightRefs = useRef<Record<number, HTMLButtonElement | null>>({});
@@ -1461,7 +1466,15 @@ function WordLegoTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
 
     draw();
     window.addEventListener('resize', draw);
-    return () => window.removeEventListener('resize', draw);
+    const board = boardRef.current;
+    const resizeObserver = board && typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(draw)
+      : null;
+    if (board) resizeObserver?.observe(board);
+    return () => {
+      window.removeEventListener('resize', draw);
+      resizeObserver?.disconnect();
+    };
   }, [built, pairs.length, rights]);
 
   const clickRight = (rightIdx: number) => {
@@ -1480,13 +1493,25 @@ function WordLegoTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
 
   return (
     <div className="flex h-full min-h-[clamp(15rem,34vh,23rem)] flex-col justify-between">
+      <AnimatePresence>
+        {done && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0 }}
+            className="mx-auto flex w-fit items-center gap-2 rounded-3xl border border-emerald-100 bg-emerald-50 px-4 py-2 font-body text-sm font-800 text-emerald-600 shadow-sm dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+          >
+            <CheckCircle2 className="h-5 w-5" /> {copy.matchingDone}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div ref={boardRef} className="relative grid flex-1 items-start gap-[clamp(2.2rem,12vw,9rem)] px-[clamp(0.25rem,1.4vw,1.6rem)] pt-[clamp(0.15rem,1vh,0.7rem)] sm:grid-cols-2">
         <svg className="pointer-events-none absolute inset-0 z-0 h-full w-full overflow-visible" aria-hidden="true">
           <defs>
             <linearGradient id="word-lego-line" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#EFA4DE" />
-              <stop offset="45%" stopColor="#D7A9E9" />
-              <stop offset="100%" stopColor="#B6BDF9" />
+              <stop offset="0%" stopColor="#b54df2" />
+              <stop offset="50%" stopColor="#9742f5" />
+              <stop offset="100%" stopColor="#7040ed" />
             </linearGradient>
             <filter id="word-lego-line-shadow" x="-20%" y="-80%" width="140%" height="260%">
               <feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#c084fc" floodOpacity="0.28" />
@@ -1496,10 +1521,7 @@ function WordLegoTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
             const mid = Math.max(32, Math.abs(line.x2 - line.x1) / 2);
             return (
               <g key={`${line.left}-${line.right}`}>
-                <motion.path
-                  initial={{ pathLength: 0, opacity: 0 }}
-                  animate={{ pathLength: 1, opacity: 1 }}
-                  transition={{ duration: 0.35, ease: 'easeOut' }}
+                <path
                   d={`M ${line.x1} ${line.y1} C ${line.x1 + mid} ${line.y1}, ${line.x2 - mid} ${line.y2}, ${line.x2} ${line.y2}`}
                   fill="none"
                   filter="url(#word-lego-line-shadow)"
@@ -1507,76 +1529,64 @@ function WordLegoTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
                   strokeLinecap="round"
                   strokeWidth="5"
                 />
-                <motion.circle initial={{ scale: 0 }} animate={{ scale: 1 }} cx={line.x1} cy={line.y1} r="7" fill="#EFA4DE" />
-                <motion.circle initial={{ scale: 0 }} animate={{ scale: 1 }} cx={line.x2} cy={line.y2} r="7" fill="#B6BDF9" />
               </g>
             );
           })}
         </svg>
         <div className="relative z-10 flex flex-col items-center">
-          <div className="student-accent-gradient mb-[clamp(0.55rem,1.2vh,0.75rem)] rounded-full px-[clamp(1.15rem,2.8vw,2.1rem)] py-[clamp(0.28rem,0.7vh,0.46rem)] font-body text-[clamp(0.66rem,0.95vw,0.82rem)] font-bold uppercase tracking-[0.08em] text-white shadow-[0_8px_18px_rgba(139,92,246,0.22)]">
+          <div className="student-accent-gradient mb-[clamp(0.55rem,1.2vh,0.75rem)] rounded-full px-[clamp(1.15rem,2.8vw,2.1rem)] py-[clamp(0.28rem,0.7vh,0.46rem)] font-body text-[clamp(0.66rem,0.95vw,0.82rem)] font-bold uppercase tracking-[0.08em] text-white shadow-[0_8px_18px_rgba(139,92,246,0.22)] dark:!bg-[linear-gradient(to_right,#b54df2,#9742f5,#7040ed)]">
             {copy.partOne}
           </div>
           <div className="flex w-full max-w-[13rem] flex-col gap-[clamp(0.42rem,1.05vh,0.72rem)]">
             {pairs.map((p: any, i: number) => (
               <button key={i} disabled={usedLefts.has(i)} ref={el => { leftRefs.current[i] = el; }} onClick={() => { setSelectedLeft(i); onEvent('choice_selected', { mechanic: 'word_lego', side: 'left', index: i }); }}
-                className={`relative flex min-h-[clamp(3rem,6.4vh,4.15rem)] w-full items-center justify-center rounded-[1rem] border bg-white/95 px-5 font-display text-[clamp(1.24rem,2.35vw,2rem)] font-bold text-indigo-800 shadow-[0_8px_20px_rgba(139,92,246,0.10)] transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-purple-100 ${
+                className={`relative flex min-h-[clamp(3rem,6.4vh,4.15rem)] w-full items-center justify-center rounded-[1rem] border bg-white/95 px-5 font-display text-[clamp(1.24rem,2.35vw,2rem)] font-bold text-purple-800 shadow-[0_8px_20px_rgba(139,92,246,0.10)] transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-purple-100 ${
                   usedLefts.has(i)
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-700 opacity-80'
                     : selectedLeft === i
-                      ? masterConnectionSelectedClass
+                      ? `${masterConnectionSelectedClass} dark:!bg-[linear-gradient(to_right,#b54df2,#9742f5,#7040ed)] dark:ring-purple-500/30`
                       : 'border-purple-100 hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-[0_12px_24px_rgba(139,92,246,0.16)]'
                 }`}
               >
                 <span>{asText(p.left)}</span>
-                <span className="absolute right-[-0.45rem] top-1/2 z-20 flex h-3 w-3 -translate-y-1/2 rounded-full bg-violet-500 shadow-[0_0_0_4px_rgba(196,181,253,0.18)]">
-                  <span className={`absolute inset-0 rounded-full ${selectedLeft === i ? 'bg-violet-600' : usedLefts.has(i) ? 'bg-violet-400' : 'bg-violet-500'}`} />
-                </span>
+                <span className="absolute right-[-0.45rem] top-1/2 z-20 h-3 w-3 -translate-y-1/2 rounded-full bg-purple-400 shadow-[0_0_0_4px_rgba(196,181,253,0.18)]" />
               </button>
             ))}
           </div>
         </div>
         <div className="relative z-10 flex flex-col items-center">
-          <div className="student-accent-gradient mb-[clamp(0.55rem,1.2vh,0.75rem)] rounded-full px-[clamp(1.15rem,2.8vw,2.1rem)] py-[clamp(0.28rem,0.7vh,0.46rem)] font-body text-[clamp(0.66rem,0.95vw,0.82rem)] font-bold uppercase tracking-[0.08em] text-white shadow-[0_8px_18px_rgba(244,114,182,0.22)]">
+          <div className="student-accent-gradient mb-[clamp(0.55rem,1.2vh,0.75rem)] rounded-full px-[clamp(1.15rem,2.8vw,2.1rem)] py-[clamp(0.28rem,0.7vh,0.46rem)] font-body text-[clamp(0.66rem,0.95vw,0.82rem)] font-bold uppercase tracking-[0.08em] text-white shadow-[0_8px_18px_rgba(244,114,182,0.22)] dark:!bg-[linear-gradient(to_right,#b54df2,#9742f5,#7040ed)]">
             {copy.partTwo}
           </div>
           <div className="flex w-full max-w-[13rem] flex-col gap-[clamp(0.42rem,1.05vh,0.72rem)]">
             {rights.map((idx: number) => (
               <button key={idx} ref={el => { rightRefs.current[idx] = el; }} disabled={selectedLeft === null || usedRights.has(idx)} onClick={() => clickRight(idx)}
-                className={`relative flex min-h-[clamp(3rem,6.4vh,4.15rem)] w-full items-center justify-center rounded-[1rem] border bg-pink-50/55 px-5 font-display text-[clamp(1.24rem,2.35vw,2rem)] font-bold text-indigo-800 shadow-[0_8px_20px_rgba(244,114,182,0.10)] transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-pink-100 disabled:hover:translate-y-0 ${
+                className={`relative flex min-h-[clamp(3rem,6.4vh,4.15rem)] w-full items-center justify-center rounded-[1rem] border bg-pink-50/55 px-5 font-display text-[clamp(1.24rem,2.35vw,2rem)] font-bold text-purple-800 shadow-[0_8px_20px_rgba(244,114,182,0.10)] transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-pink-100 disabled:hover:translate-y-0 dark:border-violet-400/40 dark:bg-[#2b1a3d] dark:text-violet-100 dark:shadow-[0_8px_20px_rgba(139,92,246,0.12)] dark:disabled:opacity-100 ${
                   usedRights.has(idx)
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-700 opacity-80'
                     : wrong === idx
                       ? 'animate-pulse border-rose-300 bg-rose-50 text-rose-600'
                       : selectedLeft === null
-                        ? 'border-pink-100 opacity-70'
+                        ? 'border-pink-100 opacity-70 dark:border-violet-400/40 dark:opacity-100'
                         : 'border-pink-100 hover:-translate-y-0.5 hover:border-pink-300 hover:shadow-[0_12px_24px_rgba(244,114,182,0.16)]'
                 }`}
               >
-                <span className="absolute left-[-0.45rem] top-1/2 z-20 flex h-3 w-3 -translate-y-1/2 rounded-full bg-pink-500 shadow-[0_0_0_4px_rgba(244,114,182,0.16)]">
-                  <span className={`absolute inset-0 rounded-full ${wrong === idx ? 'bg-rose-400' : usedRights.has(idx) ? 'bg-pink-400' : 'bg-pink-500'}`} />
-                </span>
+                <span className="absolute left-[-0.45rem] top-1/2 z-20 h-3 w-3 -translate-y-1/2 rounded-full bg-purple-400 shadow-[0_0_0_4px_rgba(196,181,253,0.18)]" />
                 <span>{asText(pairs[idx]?.right)}</span>
               </button>
             ))}
           </div>
         </div>
       </div>
-      {showHint && <TaskHintBubble hint={String(payload?.hint || '').trim()} label={copy.hintAnswer} />}
       <TaskActionBar
         copy={copy}
-        onHint={() => {
-          setShowHint(true);
-          onEvent('hint_requested', { mechanic: 'word_lego' });
-        }}
         onReset={() => {
           setSelectedLeft(null);
           setBuilt([]);
           setWrong(null);
-          setShowHint(false);
           onEvent('reset_requested', { mechanic: 'word_lego' });
         }}
-        resetDisabled={built.length === 0 && selectedLeft === null && !showHint}
+        resetDisabled={built.length === 0 && selectedLeft === null}
       />
     </div>
   );
@@ -1590,8 +1600,6 @@ function FillLettersTask({ payload, onDone, onEvent, lang }: { payload: any; onD
   const parts = text.split('___');
   const [values, setValues] = useState<string[]>(Array(answers.length).fill(''));
   const [checked, setChecked] = useState(false);
-  const [showHint, setShowHint] = useState(false);
-  const hintText = String(payload?.hint || '').trim();
 
   const check = () => {
     playButtonSound('check');
@@ -1603,7 +1611,6 @@ function FillLettersTask({ payload, onDone, onEvent, lang }: { payload: any; onD
   const reset = () => {
     setValues(Array(answers.length).fill(''));
     setChecked(false);
-    setShowHint(false);
     onEvent('reset_requested', { mechanic: 'fill_letters' });
   };
 
@@ -1658,7 +1665,6 @@ function FillLettersTask({ payload, onDone, onEvent, lang }: { payload: any; onD
 
             <div className="my-[clamp(1.35rem,3vh,2rem)] h-px w-full max-w-[34rem] border-t-2 border-dashed border-pink-300/75" />
 
-            {showHint && <TaskHintBubble hint={hintText} label={copy.hintAnswer} className="mx-0" />}
 
             <button
               type="button"
@@ -1673,12 +1679,8 @@ function FillLettersTask({ payload, onDone, onEvent, lang }: { payload: any; onD
       </div>
       <TaskActionBar
         copy={copy}
-        onHint={() => {
-          setShowHint(true);
-          onEvent('hint_requested', { mechanic: 'fill_letters' });
-        }}
         onReset={reset}
-        resetDisabled={!values.some(Boolean) && !checked && !showHint}
+        resetDisabled={!values.some(Boolean) && !checked}
       />
     </div>
   );
@@ -1698,7 +1700,6 @@ function AnagramTask({ payload, onDone, onEvent, lang }: { payload: any; onDone:
   const [tiles, setTiles] = useState<{ ch: string; used: boolean }[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
   const [wrong, setWrong] = useState(false);
-  const [showHint, setShowHint] = useState(false);
 
   useEffect(() => {
     setTiles(shuffleStr(answer).split('').map(ch => ({ ch, used: false })));
@@ -1709,14 +1710,14 @@ function AnagramTask({ payload, onDone, onEvent, lang }: { payload: any; onDone:
 
   const pick = (i: number) => {
     if (tiles[i].used) return;
-    onEvent('choice_selected', { mechanic: 'anagram_unscramble', letter: tiles[i].ch, index: i });
+    onEvent('choice_selected', { mechanic: 'anagram_unscramble', letter: tiles[i].ch, index: i, built: built + tiles[i].ch });
     setTiles(t => t.map((tl, idx) => idx === i ? { ...tl, used: true } : tl));
     setPicked(p => [...p, i]);
   };
   const undo = () => {
     if (picked.length === 0) return;
     const last = picked[picked.length - 1];
-    onEvent('undo', { mechanic: 'anagram_unscramble', index: last });
+    onEvent('undo', { mechanic: 'anagram_unscramble', index: last, letter: tiles[last]?.ch, built: built.slice(0, -1) });
     setTiles(t => t.map((tl, idx) => idx === last ? { ...tl, used: false } : tl));
     setPicked(p => p.slice(0, -1));
   };
@@ -1724,16 +1725,8 @@ function AnagramTask({ payload, onDone, onEvent, lang }: { payload: any; onDone:
     setTiles(shuffleStr(answer).split('').map(ch => ({ ch, used: false })));
     setPicked([]);
     setWrong(false);
-    setShowHint(false);
     onEvent('reset_requested', { mechanic: 'anagram_unscramble' });
   };
-  const firstLetterHint = {
-    ru: 'Первая буква',
-    en: 'First letter',
-    ua: 'Перша літера',
-  }[lang] || 'Первая буква';
-  const hintText = String(payload?.hint || '').trim()
-    || (answer ? `${firstLetterHint}: ${answer[0]?.toUpperCase()}${' _'.repeat(Math.max(0, answer.length - 1))}` : '');
   const answerDisplay = built.padEnd(answer.length, '?').split('');
 
   useEffect(() => {
@@ -1802,32 +1795,11 @@ function AnagramTask({ payload, onDone, onEvent, lang }: { payload: any; onDone:
             ))}
           </div>
 
-          <AnimatePresence>
-            {showHint && (
-              <TaskHintBubble
-                hint={hintText}
-                label={copy.hintAnswer}
-                className="my-0 min-h-[2.75rem] max-w-[31rem] border-[#d8c4ff]/80 bg-gradient-to-r from-[#efe4ff]/90 via-[#fbf7ff]/95 to-[#eadcff]/90 py-1 pl-3 pr-5 text-[clamp(0.78rem,1.02vw,0.92rem)] text-purple-800 shadow-[0_7px_16px_rgba(168,85,247,0.10)] dark:!border-[#8f6cf5]/70 dark:!bg-[#2a123f] dark:![background-image:none] dark:!shadow-[0_0_18px_rgba(168,85,247,0.24)]"
-                iconClassName="-my-2 h-14 w-14"
-              />
-            )}
-          </AnimatePresence>
-
-          <div className="grid w-full max-w-[43rem] grid-cols-1 gap-2 sm:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => {
-                setShowHint(true);
-                onEvent('hint_requested', { mechanic: 'anagram_unscramble' });
-              }}
-	              className="inline-flex min-h-[2.75rem] items-center justify-center gap-2 rounded-full border border-yellow-200 bg-white px-4 py-2 font-display text-sm font-bold text-indigo-800 shadow-[0_8px_18px_rgba(139,92,246,0.10)] transition hover:-translate-y-0.5 hover:bg-yellow-50 dark:text-white"
-            >
-              <Lightbulb className="h-4 w-4 text-yellow-500" /> {copy.hintAnswer}
-            </button>
+          <div className="grid w-full max-w-[43rem] grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               type="button"
               onClick={reset}
-              disabled={picked.length === 0 && !wrong && !showHint}
+              disabled={picked.length === 0 && !wrong}
 	              className="inline-flex min-h-[2.75rem] items-center justify-center gap-2 rounded-full border border-purple-100 bg-white px-4 py-2 font-display text-sm font-bold text-indigo-800 shadow-[0_8px_18px_rgba(139,92,246,0.10)] transition hover:-translate-y-0.5 hover:bg-purple-50 disabled:cursor-not-allowed disabled:opacity-45 dark:text-white"
             >
               <RotateCcw className="h-4 w-4 text-violet-500" /> {copy.reset}
@@ -1853,7 +1825,6 @@ function OddOneOutTask({ payload, onDone, onEvent, lang }: { payload: any; onDon
   const items: Array<{ text?: string; image?: string; is_odd?: boolean }> = payload?.items || [];
   const [wrong, setWrong] = useState<number | null>(null);
   const [correct, setCorrect] = useState<number | null>(null);
-  const [showHint, setShowHint] = useState(false);
 
   const pick = (i: number) => {
     onEvent('choice_selected', { mechanic: 'odd_one_out', index: i });
@@ -1899,25 +1870,12 @@ function OddOneOutTask({ payload, onDone, onEvent, lang }: { payload: any; onDon
       <TaskActionBar
         copy={copy}
         className="!mt-0 absolute bottom-[-1.8rem] left-0 right-0 min-h-[3.3rem]"
-        centerContent={showHint ? (
-          <TaskHintBubble
-            hint={String(payload?.hint || '').trim()}
-            label={copy.hintAnswer}
-            className="mx-0 min-h-[2.55rem] max-w-[min(22rem,100%)] translate-y-1 px-3 py-0 text-[clamp(0.78rem,1.05vw,0.92rem)]"
-            iconClassName="-my-2.5 h-12 w-12"
-          />
-        ) : null}
-        onHint={() => {
-          setShowHint(true);
-          onEvent('hint_requested', { mechanic: 'odd_one_out' });
-        }}
         onReset={() => {
           setWrong(null);
           setCorrect(null);
-          setShowHint(false);
           onEvent('reset_requested', { mechanic: 'odd_one_out' });
         }}
-        resetDisabled={wrong === null && correct === null && !showHint}
+        resetDisabled={wrong === null && correct === null}
       />
     </div>
   );
@@ -2003,7 +1961,6 @@ function CategorySortingTask({ payload, onDone, onEvent, lang }: { payload: any;
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [placed, setPlaced] = useState<Set<string>>(new Set());
   const [wrongCategory, setWrongCategory] = useState<number | null>(null);
-  const [showHint, setShowHint] = useState(false);
   const selected = allItems.find(item => item.id === selectedId);
   const availableItems = allItems.filter(item => !placed.has(item.id));
 
@@ -2015,13 +1972,13 @@ function CategorySortingTask({ payload, onDone, onEvent, lang }: { payload: any;
     const item = allItems.find(entry => entry.id === itemId);
     if (!item || placed.has(item.id)) return;
     if (item.categoryIndex === categoryIndex) {
-      onEvent('answer_correct', { mechanic: 'category_sorting', item: item.text, category: categories[categoryIndex]?.name });
+      onEvent('answer_correct', { mechanic: 'category_sorting', item: item.text, itemId: item.id, category: categories[categoryIndex]?.name });
       setPlaced(prev => new Set([...prev, item.id]));
       setSelectedId(null);
       setDraggingId(null);
       return;
     }
-    onEvent('answer_wrong', { mechanic: 'category_sorting', item: item.text, category: categories[categoryIndex]?.name, expected: categories[item.categoryIndex]?.name });
+    onEvent('answer_wrong', { mechanic: 'category_sorting', item: item.text, itemId: item.id, category: categories[categoryIndex]?.name, expected: categories[item.categoryIndex]?.name });
     setWrongCategory(categoryIndex);
     setTimeout(() => setWrongCategory(null), 500);
   };
@@ -2030,7 +1987,6 @@ function CategorySortingTask({ payload, onDone, onEvent, lang }: { payload: any;
     setDraggingId(null);
     setPlaced(new Set());
     setWrongCategory(null);
-    setShowHint(false);
     onEvent('reset_requested', { mechanic: 'category_sorting' });
   };
   const categoryStyles = [
@@ -2077,12 +2033,12 @@ function CategorySortingTask({ payload, onDone, onEvent, lang }: { payload: any;
                 setCardDragPreview(event);
                 setDraggingId(item.id);
                 setSelectedId(item.id);
-                onEvent('choice_selected', { mechanic: 'category_sorting', item: item.text, source: 'drag' });
+                onEvent('choice_selected', { mechanic: 'category_sorting', item: item.text, itemId: item.id, source: 'drag' });
               }}
               onDragEnd={() => setDraggingId(null)}
               onClick={() => {
                 setSelectedId(item.id);
-                onEvent('choice_selected', { mechanic: 'category_sorting', item: item.text, source: 'click' });
+                onEvent('choice_selected', { mechanic: 'category_sorting', item: item.text, itemId: item.id, source: 'click' });
               }}
               className={`flex aspect-square min-h-0 w-full flex-col items-center justify-end overflow-hidden rounded-[1rem] border-2 bg-white/90 px-2.5 pb-2.5 pt-1.5 text-center shadow-[0_10px_22px_rgba(168,85,247,0.10)] transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-pink-100 ${
                 selectedId === item.id
@@ -2203,21 +2159,8 @@ function CategorySortingTask({ payload, onDone, onEvent, lang }: { payload: any;
         copy={copy}
         className="translate-y-[clamp(0.22rem,0.58vh,0.45rem)]"
         resetClassName="translate-y-[clamp(0.24rem,0.62vh,0.48rem)]"
-        centerContent={showHint ? (
-          <div className="mx-3 flex flex-1 translate-y-[clamp(0.95rem,2.15vh,1.55rem)] justify-center">
-            <TaskHintBubble
-              hint={String(payload?.hint || '').trim()}
-              label={copy.hintAnswer}
-              className="mx-0 max-w-[25rem] flex-1"
-            />
-          </div>
-        ) : null}
-        onHint={() => {
-          setShowHint(true);
-          onEvent('hint_requested', { mechanic: 'category_sorting' });
-        }}
         onReset={reset}
-        resetDisabled={placed.size === 0 && selectedId === null && !showHint}
+        resetDisabled={placed.size === 0 && selectedId === null}
       />
     </div>
   );
@@ -2408,14 +2351,14 @@ function WordSearchTask({ payload, onDone, onEvent, lang }: { payload: any; onDo
     const matched = words.find(word => !found.has(word) && (word === selectedWord || word === reversed));
     if (!matched) {
       setWrong(true);
-      onEvent('answer_wrong', { mechanic: 'word_search', answer: selectedWord, expected: words });
+      onEvent('answer_wrong', { mechanic: 'word_search', answer: selectedWord, expected: words.filter(word => !found.has(word)), cells: selected });
       setTimeout(() => setWrong(false), 500);
       return;
     }
     setFound(prev => new Set([...prev, matched]));
     setFoundCells(prev => new Set([...prev, ...selected.map(cell => `${cell.row}-${cell.col}`)]));
     setSelected([]);
-    onEvent('answer_correct', { mechanic: 'word_search', word: matched });
+    onEvent('answer_correct', { mechanic: 'word_search', answer: selectedWord, word: matched, cells: selected });
   };
 
   if (words.length === 0) {
@@ -2581,14 +2524,14 @@ function ConnectDotsTask({ payload, onDone, onEvent, lang }: { payload: any; onD
   }, [nextOrder, points.length]);
 
   const pick = (point: { x: number; y: number; order: number }) => {
-    onEvent('choice_selected', { mechanic: 'connect_dots', order: point.order });
+    onEvent('choice_selected', { mechanic: 'connect_dots', order: point.order, ...(nextOrder > 1 ? { fromOrder: nextOrder - 1 } : {}) });
     if (point.order === nextOrder) {
       setNextOrder(order => order + 1);
-      onEvent('answer_correct', { mechanic: 'connect_dots', order: point.order });
+      onEvent('answer_correct', { mechanic: 'connect_dots', order: point.order, ...(nextOrder > 1 ? { fromOrder: nextOrder - 1 } : {}) });
       return;
     }
     setWrong(point.order);
-    onEvent('answer_wrong', { mechanic: 'connect_dots', order: point.order, expected: nextOrder });
+    onEvent('answer_wrong', { mechanic: 'connect_dots', order: point.order, ...(nextOrder > 1 ? { fromOrder: nextOrder - 1 } : {}), expected: nextOrder });
     setTimeout(() => setWrong(null), 500);
   };
 
@@ -2667,7 +2610,7 @@ function SpotAndCountTask({ payload, onDone, onEvent, lang }: { payload: any; on
   const tapSpot = (index: number) => {
     if (found.has(index)) return;
     setFound(prev => new Set([...prev, index]));
-    onEvent('choice_selected', { mechanic: 'spot_and_count', index, count: found.size + 1 });
+    onEvent('choice_selected', { mechanic: 'spot_and_count', index, count: found.size + 1, x: spots[index]?.x, y: spots[index]?.y });
   };
 
   if (spots.length === 0) {
@@ -2854,19 +2797,12 @@ function DigitalColoringTask({ payload, onDone, onEvent, lang }: { payload: any;
 // ==================== TRUE / FALSE ====================
 function TrueFalseTask({ payload, onDone, onEvent, lang, variant = 'default' }: { payload: any; onDone: () => void; onEvent: TaskTelemetry; lang: Lang; variant?: 'default' | 'master' }) {
   const copy = taskCopy[lang] || taskCopy.ru;
-  const statements: Array<{ text: string; is_true: boolean; hint?: string; image?: string; photo?: string; image_url?: string; photo_url?: string }> = (payload?.statements || []).filter((item: any) => String(item?.text || '').trim());
+  const statements: Array<{ text: string; is_true: boolean; image?: string; photo?: string; image_url?: string; photo_url?: string }> = (payload?.statements || []).filter((item: any) => String(item?.text || '').trim());
   const [index, setIndex] = useState(0);
   const [wrong, setWrong] = useState(false);
   const [correct, setCorrect] = useState(false);
   const [selected, setSelected] = useState<boolean | null>(null);
-  const [showHint, setShowHint] = useState(false);
   const current = statements[index];
-  const fallbackHint = lang === 'en'
-    ? 'Look at the picture and compare it with the statement.'
-    : lang === 'ua'
-      ? 'Подивись на картинку і порівняй її з твердженням.'
-      : 'Посмотри на картинку и сравни её с утверждением.';
-  const hintText = String(current?.hint || payload?.hint || fallbackHint).trim();
   const currentImage = [
     current?.image,
     current?.photo,
@@ -2877,10 +2813,6 @@ function TrueFalseTask({ payload, onDone, onEvent, lang, variant = 'default' }: 
     payload?.image_url,
     payload?.photo_url,
   ].find((value): value is string => typeof value === 'string' && value.trim().length > 0);
-
-  useEffect(() => {
-    setShowHint(false);
-  }, [index]);
 
   const answer = (value: boolean) => {
     if (!current) return;
@@ -2968,38 +2900,12 @@ function TrueFalseTask({ payload, onDone, onEvent, lang, variant = 'default' }: 
         </div>
       </motion.div>
       <div className={`${variant === 'master' ? 'mx-auto mt-[clamp(0.1rem,0.36vh,0.3rem)] w-full max-w-[min(43rem,88%)] px-[clamp(0.18rem,0.6vw,0.45rem)]' : 'mx-auto w-full max-w-[min(50rem,100%)] px-[clamp(0.42rem,0.9vw,0.78rem)]'} relative flex shrink-0 items-center justify-between gap-3`}>
-        <AnimatePresence initial={false}>
-          {showHint && (
-            <motion.div
-              initial={{ opacity: 0, y: 4, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.98 }}
-              style={{ translate: '-50% -50%' }}
-              className="pointer-events-none absolute left-1/2 top-1/2 z-20 flex max-w-[min(21rem,42%)] items-center justify-center gap-1.5 rounded-[0.9rem] border border-purple-200 bg-white/95 px-3 py-1.5 text-center font-body text-[clamp(0.76rem,1vw,0.88rem)] font-semibold leading-tight text-indigo-900 shadow-[0_8px_18px_rgba(139,92,246,0.12)] dark:border-purple-700 dark:bg-[#2b1a3d]/95 dark:text-purple-100"
-            >
-              <img src="/ui/fill-blank-bulb.png" alt="" className="-my-2.5 h-12 w-12 shrink-0 object-contain" />
-              <span className="min-w-0 -translate-x-3 truncate"><strong className="font-display text-purple-700 dark:text-purple-100">{copy.hintAnswer}:</strong> {hintText}</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-        <button
-          type="button"
-          onClick={() => {
-            setShowHint(true);
-            onEvent('hint_requested', { mechanic: 'true_false', index });
-          }}
-          disabled={!hintText}
-          className="inline-flex min-h-[2.35rem] items-center gap-2 rounded-full border border-purple-100 bg-white px-4 py-2 font-display text-sm font-bold text-indigo-800 shadow-[0_8px_18px_rgba(139,92,246,0.10)] transition hover:-translate-y-0.5 hover:border-yellow-200 disabled:cursor-not-allowed disabled:opacity-45 dark:border-purple-800 dark:bg-[#2b1a3d] dark:text-purple-100"
-        >
-          <span className="text-lg leading-none">💡</span> {copy.hintAnswer}
-        </button>
         <button
           type="button"
           onClick={() => {
             setSelected(null);
             setWrong(false);
             setCorrect(false);
-            setShowHint(false);
             onEvent('reset_requested', { mechanic: 'true_false', index });
           }}
           className="inline-flex min-h-[2.35rem] items-center gap-2 rounded-full border border-purple-100 bg-white px-4 py-2 font-display text-sm font-bold text-indigo-800 shadow-[0_8px_18px_rgba(139,92,246,0.10)] transition hover:-translate-y-0.5 hover:border-violet-200 dark:border-purple-800 dark:bg-[#2b1a3d] dark:text-purple-100"
@@ -3050,8 +2956,8 @@ function MiniShopTask({ payload, onDone, onEvent, lang }: { payload: any; onDone
       if (next.has(index)) next.delete(index);
       else next.add(index);
       const nextTotal = items.reduce((sum, item, itemIndex) => next.has(itemIndex) ? sum + (Number(item.price) || 0) : sum, 0);
-      onEvent('choice_selected', { mechanic: 'mini_shop', index, total: nextTotal, target });
-      if (target > 0 && nextTotal > target) onEvent('answer_wrong', { mechanic: 'mini_shop', total: nextTotal, target });
+      onEvent('choice_selected', { mechanic: 'mini_shop', index, action: next.has(index) ? 'selected' : 'removed', items: Array.from(next), total: nextTotal, target });
+      if (target > 0 && nextTotal > target) onEvent('answer_wrong', { mechanic: 'mini_shop', items: Array.from(next), total: nextTotal, target });
       completeTask(nextTotal, next);
       return next;
     });
@@ -3172,15 +3078,31 @@ function summarizeAnswerStats(stats: InteractiveAnswerStats, fallbackQuestions: 
 
 // ==================== ROOM ====================
 export default function InteractiveLessonRoom({
-  lesson, userId, contentItemId, onExit, onCompleted, lang = 'ru',
+  lesson, userId, contentItemId, onExit, onCompleted, lang: propLang = 'ru', onLangChange, onLogout, onStarBalanceClick, isActiveStudent = true,
 }: {
   lesson: Lesson;
   userId: string;
   contentItemId?: string | null;
   lang?: Lang;
+  onLangChange?: (lang: Lang) => void;
+  onLogout?: () => void;
+  onStarBalanceClick?: () => void;
+  isActiveStudent?: boolean;
   onExit: () => void;
   onCompleted: (starsAwarded: number) => void;
 }) {
+  const [activeLang, setActiveLang] = useState<Lang>(propLang);
+  useEffect(() => preloadInteractiveSounds(), []);
+  useEffect(() => () => {
+    stopInteractiveSound();
+    stopOwlAppearanceAlongsideInstruction();
+  }, []);
+  useEffect(() => setActiveLang(propLang), [propLang]);
+  const lang = activeLang;
+  const changeLanguage = (nextLang: Lang) => {
+    setActiveLang(nextLang);
+    onLangChange?.(nextLang);
+  };
   const copy = roomCopy[lang] || roomCopy.ru;
   const [tasks, setTasks] = useState<InteractiveTask[]>([]);
   const [idx, setIdx] = useState(0);
@@ -3189,16 +3111,15 @@ export default function InteractiveLessonRoom({
   const [finishSummary, setFinishSummary] = useState<InteractiveScoreSummary | null>(null);
   const [finishError, setFinishError] = useState('');
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
-  const [teacherHint, setTeacherHint] = useState<string | null>(null);
   const [studentProfile, setStudentProfile] = useState<RoomStudentProfile | null>(null);
   const [unitTitle, setUnitTitle] = useState('');
   const [owlState, setOwlState] = useState<OwlPlayerState>('intro');
   const [masterTaskReady, setMasterTaskReady] = useState(false);
   const [scoreVersion, setScoreVersion] = useState(0);
   const [activityVersion, setActivityVersion] = useState(0);
-  const lastTeacherHintId = useRef<string | null>(null);
-  const introOwlPlayedRef = useRef(false);
+  const owlIntroPlayedLessonsRef = useRef(new Set<string>());
   const finishedRef = useRef<null | number>(null);
+  const completedTaskSoundsRef = useRef(new Set<string>());
   const answerStatsRef = useRef<InteractiveAnswerStats>(createAnswerStats());
   const theoryTask = useMemo(() => tasks.find(task => task.mechanic_type === 'theory_content'), [tasks]);
   const playableTasks = useMemo(() => tasks.filter(task => task.mechanic_type !== 'theory_content'), [tasks]);
@@ -3211,17 +3132,8 @@ export default function InteractiveLessonRoom({
     finishedRef.current = finished;
   }, [finished]);
 
-  const showTeacherHint = (id: string, message: string) => {
-    if (lastTeacherHintId.current === id) return;
-    lastTeacherHintId.current = id;
-    setTeacherHint(message);
-    setOwlState('hint');
-    window.setTimeout(() => setTeacherHint(current => current === message ? null : current), 9000);
-  };
-
   useEffect(() => {
     answerStatsRef.current = createAnswerStats();
-    introOwlPlayedRef.current = false;
     setScoreVersion(0);
     listTasks(lesson.id).then(t => { setTasks(t); setLoading(false); });
   }, [lesson.id, lesson.title, userId]);
@@ -3276,37 +3188,6 @@ export default function InteractiveLessonRoom({
 
   useEffect(() => {
     if (!liveSessionId) return;
-    return subscribeLiveSessionEvents(liveSessionId, event => {
-      if (event.actor_role !== 'teacher' || event.event_type !== 'teacher_hint') return;
-      const message = event.payload_json?.message || copy.teacherHint;
-      showTeacherHint(event.id, message);
-    });
-  }, [copy.teacherHint, liveSessionId]);
-
-  useEffect(() => {
-    if (!liveSessionId) return;
-    let alive = true;
-    const checkHints = async () => {
-      try {
-        const latestHint = await listLatestTeacherHint(liveSessionId);
-        if (!alive) return;
-        if (!latestHint) return;
-        const message = latestHint.payload_json?.message || copy.teacherHint;
-        showTeacherHint(latestHint.id, message);
-      } catch {
-        // Realtime remains primary; polling is only a quiet backup for missed hint events.
-      }
-    };
-    void checkHints();
-    const checkWhenVisible = () => {
-      if (document.visibilityState === 'visible') void checkHints();
-    };
-    window.addEventListener('focus', checkWhenVisible);
-    return () => { alive = false; window.removeEventListener('focus', checkWhenVisible); };
-  }, [copy.teacherHint, liveSessionId]);
-
-  useEffect(() => {
-    if (!liveSessionId) return;
     const closeUnfinishedSession = () => {
       if (finishedRef.current === null) abandonLiveSession(liveSessionId);
     };
@@ -3326,19 +3207,94 @@ export default function InteractiveLessonRoom({
       studentId: userId,
       eventType: 'task_opened',
       taskId: curTask.id,
-      payload: { index: idx, mechanic: curTask.mechanic_type },
+      payload: snapshotLiveTaskEvent(curTask, 'task_opened', { index: idx }, idx),
     });
   }, [liveSessionId, displayedTasks, idx, lesson.id, userId]);
 
   const currentTaskId = displayedTasks[idx]?.id || null;
+  const currentTask = displayedTasks[idx];
+  const currentMechanic = currentTask?.mechanic_type;
+  const currentVoiceSource = String(currentTask?.payload_json?.audio || '').trim();
+  const currentVoiceText = String(currentTask?.payload_json?.target || currentTask?.payload_json?.prompt || '').trim();
+  const taskVoicePlan = useMemo(() => getTaskVoicePlan(currentMechanic ? {
+    mechanic_type: currentMechanic,
+    payload_json: { audio: currentVoiceSource, target: currentVoiceText },
+  } : undefined), [currentMechanic, currentVoiceSource, currentVoiceText]);
+  const taskVoiceRef = useRef<VoiceSession | null>(null);
+  const activeVoiceTaskIdRef = useRef<string | null>(null);
+  const startTaskVoiceRef = useRef<(() => void) | null>(null);
+  const cancelTaskIntroRef = useRef<(() => void) | null>(null);
+
+  useLayoutEffect(() => {
+    if (!currentTaskId || lesson.type === 'theory' || finished !== null) return;
+    const session = voiceManager.beginSession();
+    taskVoiceRef.current = session;
+    activeVoiceTaskIdRef.current = currentTaskId;
+    void session.preload(taskVoicePlan.preload);
+    // Preserve the validated immediate True / False instruction. Other voices
+    // follow the existing owl/new-task effect, independently of task controls.
+    let ready = currentMechanic === 'true_false';
+    let introCancelled = false;
+    cancelTaskIntroRef.current = () => { introCancelled = true; session.stop(); };
+    const unlockAndPlay = () => {
+      if (document.hidden) return;
+      void voiceManager.unlock().then(() => {
+        if (ready && !introCancelled && !document.hidden) session.playSequence(taskVoicePlan.intro, 'instruction');
+      });
+    };
+    startTaskVoiceRef.current = () => { ready = true; unlockAndPlay(); };
+    const stopWhenHidden = () => {
+      if (document.hidden) session.stop();
+    };
+    unlockAndPlay();
+    document.addEventListener('pointerdown', unlockAndPlay, true);
+    document.addEventListener('keydown', unlockAndPlay, true);
+    document.addEventListener('visibilitychange', stopWhenHidden);
+    window.addEventListener('pagehide', session.dispose);
+    return () => {
+      session.dispose();
+      if (taskVoiceRef.current === session) {
+        taskVoiceRef.current = null;
+        activeVoiceTaskIdRef.current = null;
+        startTaskVoiceRef.current = null;
+        cancelTaskIntroRef.current = null;
+      }
+      document.removeEventListener('pointerdown', unlockAndPlay, true);
+      document.removeEventListener('keydown', unlockAndPlay, true);
+      document.removeEventListener('visibilitychange', stopWhenHidden);
+      window.removeEventListener('pagehide', session.dispose);
+    };
+  }, [currentTaskId, currentMechanic, finished, lesson.type, taskVoicePlan]);
+
+  const stopTaskVoice = (task: InteractiveTask) => {
+    if (activeVoiceTaskIdRef.current === task.id) cancelTaskIntroRef.current?.();
+  };
+  const playTaskPrompt = (task: InteractiveTask, text: string, promptLang: Lang) => {
+    if (activeVoiceTaskIdRef.current !== task.id) return;
+    cancelTaskIntroRef.current?.();
+    const session = taskVoiceRef.current;
+    const clip = speakingVoiceClip(String(task.payload_json?.audio || '').trim(), text,
+      promptLang === 'ua' ? 'uk-UA' : promptLang === 'ru' ? 'ru-RU' : 'en-US');
+    if (!clip || !session) return;
+    void voiceManager.unlock().then(() => {
+      if (!document.hidden) session.playSequence([clip]);
+    });
+  };
 
   useEffect(() => {
     if (finishedRef.current !== null) return;
     setMasterTaskReady(false);
-    if (lesson.type !== 'theory' && currentTaskId && !introOwlPlayedRef.current) {
-      introOwlPlayedRef.current = true;
+    if (lesson.type !== 'theory' && currentTaskId && !owlIntroPlayedLessonsRef.current.has(lesson.id)) {
+      owlIntroPlayedLessonsRef.current.add(lesson.id);
+      const startVoice = startTaskVoiceRef.current;
+      if (currentMechanic === 'true_false') playOwlAppearanceAlongsideInstruction();
+      else void playInteractiveSound('owlAppearance').then(() => startVoice?.());
       setOwlState('intro');
     } else {
+      if (idx > 0) {
+        const startVoice = startTaskVoiceRef.current;
+        void playInteractiveSound('newTask').then(() => startVoice?.());
+      }
       setOwlState('wave');
     }
     setActivityVersion(version => version + 1);
@@ -3352,10 +3308,19 @@ export default function InteractiveLessonRoom({
 
   const emitTaskEvent: TaskTelemetry = (eventType, payload = {}) => {
     setActivityVersion(version => version + 1);
-    if (eventType === 'answer_correct') playFeedbackSound('correct');
-    if (eventType === 'answer_wrong') playFeedbackSound('wrong');
+    const immediateAnswerMechanic = ['connect_dots', 'digital_coloring', 'odd_one_out', 'true_false'].includes(String(payload.mechanic));
+    if (eventType === 'choice_selected' && payload.source !== 'drag' && !immediateAnswerMechanic) playButtonSound('check');
+    if (eventType === 'answer_correct') playFeedbackSound('correct', payload.mechanic);
+    if (eventType === 'answer_wrong') playFeedbackSound('wrong', payload.mechanic);
     if (eventType === 'answer_correct') setOwlState('correct');
     if (eventType === 'answer_wrong') setOwlState('wrong');
+    const voiceEvent = eventType === 'answer_correct' ? 'correct'
+      : eventType === 'answer_wrong' ? 'wrong' : null;
+    const voiceId = voiceEvent ? taskVoicePlan.events[voiceEvent] : null;
+    if (voiceId) {
+      cancelTaskIntroRef.current?.();
+      taskVoiceRef.current?.play(voiceId);
+    }
     const curTask = displayedTasks[idx];
     const questionKey = telemetryQuestionKey(curTask, payload);
     let scoreChanged = false;
@@ -3380,15 +3345,19 @@ export default function InteractiveLessonRoom({
       studentId: userId,
       eventType,
       taskId: curTask?.id ?? null,
-      payload: { ...payload, questionKey },
+      payload: { ...snapshotLiveTaskEvent(curTask, eventType, payload, idx), questionKey },
     });
   };
 
   const finish = async () => {
     if (finishedRef.current !== null) return;
+    taskVoiceRef.current?.dispose();
     setFinishError('');
     try {
-      playCompletionSound();
+      if (lesson.type === 'theory') playCompletionSound();
+      else {
+        playInteractiveSound('gameComplete');
+      }
       const showScore = lesson.type !== 'theory';
       const summary = showScore ? summarizeAnswerStats(answerStatsRef.current, displayedTasks.length) : null;
       const stars = contentItemId
@@ -3421,14 +3390,18 @@ export default function InteractiveLessonRoom({
     }
   };
   const nextTask = () => {
+    taskVoiceRef.current?.dispose();
     if (idx + 1 >= displayedTasks.length) void finish();
     else {
-      playButtonSound('task');
+      stopInteractiveSound();
       setIdx(i => i + 1);
     }
   };
 
   const exitLesson = async () => {
+    taskVoiceRef.current?.dispose();
+    stopInteractiveSound();
+    stopOwlAppearanceAlongsideInstruction();
     if (liveSession && finishedRef.current === null) await abandonLiveSession(liveSession.id);
     onExit();
   };
@@ -3472,10 +3445,6 @@ export default function InteractiveLessonRoom({
     [scoreVersion],
   );
   const displayRating = Math.min(5, Math.max(0, finishSummary?.starRating ?? liveDisplayRating));
-  const owlSpeech = teacherHint
-    || (finished !== null ? `${copy.great} ${copy.complete} 💜` : masterTaskReady ? copy.keepGoing : taskMeta?.instruction)
-    || copy.loading;
-  const hideOwlSpeechBubble = owlState === 'thinking' || owlState === 'finishPerfect';
   const renderMasterTaskContent = (task: InteractiveTask, onDone: () => void) => {
     switch (task.mechanic_type) {
       case 'matching':
@@ -3499,7 +3468,7 @@ export default function InteractiveLessonRoom({
       case 'spot_and_count':
         return <SpotAndCountTask payload={task.payload_json} onDone={onDone} onEvent={emitTaskEvent} lang={lang} />;
       case 'speaking_practice':
-        return <SpeakingPracticeTask payload={task.payload_json} onDone={onDone} onEvent={emitTaskEvent} lang={lang} />;
+        return <SpeakingPracticeTask payload={task.payload_json} onDone={onDone} onEvent={emitTaskEvent} lang={lang} onPlayPrompt={(text, promptLang) => playTaskPrompt(task, text, promptLang)} onStopVoice={() => stopTaskVoice(task)} />;
       case 'digital_coloring':
         return <DigitalColoringTask payload={task.payload_json} onDone={onDone} onEvent={emitTaskEvent} lang={lang} />;
       case 'true_false':
@@ -3536,19 +3505,15 @@ export default function InteractiveLessonRoom({
               <span className="font-display text-[clamp(1rem,1.55vw,1.25rem)] font-black text-purple-700">{studentProfile?.starBalance ?? 0}</span>
             </div>
             <div className="flex items-center gap-[clamp(0.45rem,0.9vw,0.75rem)] rounded-full border border-purple-100 bg-white py-[clamp(0.25rem,0.65vh,0.45rem)] pl-[clamp(0.35rem,0.7vw,0.5rem)] pr-[clamp(0.75rem,1.3vw,1rem)] shadow-[0_10px_24px_rgba(168,85,247,0.14)]">
-              <div className="flex h-[clamp(2.35rem,4.8vw,3rem)] w-[clamp(2.35rem,4.8vw,3rem)] items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-sky-100 to-pink-100 text-[clamp(1.35rem,2.5vw,1.8rem)] ring-[clamp(0.18rem,0.45vw,0.3rem)] ring-white">
-                {equippedAvatar
-                  ? equippedAvatar.imageSrc
-                    ? <img src={equippedAvatar.imageSrc} alt="" className="h-full w-full object-contain" />
-                    : equippedAvatar.emoji
-                  : (studentProfile?.name?.[0] || 'V').toUpperCase()}
-              </div>
+              <span className="h-[clamp(2.35rem,4.8vw,3rem)] w-[clamp(2.35rem,4.8vw,3rem)] shrink-0 text-[clamp(1.35rem,2.5vw,1.8rem)]">
+                <UserPortrait name={studentProfile?.name} avatar={equippedAvatar} size="inherit" />
+              </span>
               <span className="max-w-[10rem] truncate font-display text-sm font-black text-purple-700 sm:max-w-[14rem]">{studentProfile?.name || 'Vetoschool'}</span>
             </div>
             <button
               onClick={exitLesson}
               aria-label={copy.exit}
-              className="flex h-[clamp(2.35rem,4.5vw,2.85rem)] w-[clamp(2.35rem,4.5vw,2.85rem)] items-center justify-center rounded-full border border-white/80 bg-white/85 text-purple-500 shadow-lg shadow-purple-200/30 transition hover:-translate-y-0.5 hover:text-pink-500"
+              className="interactive-master-close flex h-[clamp(2.35rem,4.5vw,2.85rem)] w-[clamp(2.35rem,4.5vw,2.85rem)] items-center justify-center rounded-full border border-white/80 bg-white/85 text-purple-500 shadow-lg shadow-purple-200/30 transition hover:-translate-y-0.5 hover:text-red-500"
             >
               <X className="h-5 w-5" />
             </button>
@@ -3556,28 +3521,6 @@ export default function InteractiveLessonRoom({
 
           <main className="grid min-h-0 flex-1 gap-[clamp(0.15rem,0.45vw,0.55rem)] md:grid-cols-[minmax(255px,0.30fr)_minmax(0,0.70fr)] lg:grid-cols-[minmax(330px,0.31fr)_minmax(0,0.69fr)]">
             <aside className="pointer-events-none relative z-30 flex min-h-[420px] min-w-0 flex-col justify-end gap-[clamp(0.28rem,0.65vh,0.48rem)] overflow-visible md:min-h-0">
-              <div
-                aria-hidden={hideOwlSpeechBubble}
-                className={`relative z-10 mx-auto mb-[clamp(1.35rem,3.2vh,2.5rem)] aspect-[1055/570] w-[min(100%,21.5rem)] -translate-x-[clamp(0.45rem,1.4vw,1.15rem)] translate-y-[clamp(1.25rem,3.4vh,2.55rem)] transition-opacity duration-200 ease-in-out dark:w-[min(100%,27rem)] md:w-[min(100%,20.75rem)] md:-translate-x-[clamp(0.75rem,1.9vw,1.65rem)] md:translate-y-[clamp(1.7rem,4.4dvh,3.35rem)] dark:md:w-[min(100%,26rem)] lg:w-[min(100%,23rem)] dark:lg:w-[min(100%,29.5rem)] ${hideOwlSpeechBubble ? 'opacity-0' : 'opacity-100'}`}
-              >
-                <img
-                  src="/ui/dialog-window.png"
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                  className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain dark:hidden"
-                />
-                <img
-                  src="/ui/dialog-window-dark.png"
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                  className="pointer-events-none absolute inset-0 hidden h-full w-full select-none object-fill dark:block"
-                />
-                <p className="absolute left-[11%] right-[15%] top-[17%] flex h-[54%] items-center justify-center text-center font-display text-[clamp(1.05rem,1.42vw,1.4rem)] font-bold leading-[1.15] text-purple-800">
-                  {owlSpeech}
-                </p>
-              </div>
               <div className="relative z-20 flex min-h-0 flex-1 items-end justify-center overflow-visible">
                 <OwlPlayer
                   state={owlState}
@@ -3615,18 +3558,6 @@ export default function InteractiveLessonRoom({
               </div>
 
               <div className="flex min-h-0 flex-1 flex-col rounded-[1.7rem] bg-white p-[clamp(0.65rem,1.16vw,0.98rem)]">
-                <AnimatePresence>
-                  {teacherHint && finished === null && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      className="mb-5 rounded-3xl border border-yellow-200 bg-yellow-50 px-5 py-4 text-center font-body text-base font-black text-purple-800"
-                    >
-                      {teacherHint}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
                 {finishError && finished === null && (
                   <div className="mb-5 rounded-3xl border border-rose-200 bg-rose-50 px-5 py-4 text-center font-body text-sm font-black text-rose-600">
                     {finishError}
@@ -3652,7 +3583,14 @@ export default function InteractiveLessonRoom({
 	                        <p className="mt-0.5 font-body text-[clamp(0.72rem,1.14vw,0.88rem)] font-medium text-purple-500 dark:text-white">{taskMeta?.instruction}</p>
                       </div>
                       <div className="min-h-0 flex-1">
-                        {renderMasterTaskContent(cur, () => setMasterTaskReady(true))}
+                        {renderMasterTaskContent(cur, () => {
+                          if (!completedTaskSoundsRef.current.has(cur.id)) {
+                            completedTaskSoundsRef.current.add(cur.id);
+                            playInteractiveSound('taskComplete');
+                            if (taskVoicePlan.events.complete) taskVoiceRef.current?.play(taskVoicePlan.events.complete, 'complete');
+                          }
+                          setMasterTaskReady(true);
+                        })}
                       </div>
                     </motion.div>
                   </AnimatePresence>
@@ -3670,11 +3608,11 @@ export default function InteractiveLessonRoom({
             </button>
             <div className="flex min-w-0 items-center gap-[clamp(0.68rem,1.28vw,0.98rem)] rounded-full border border-purple-100 bg-white px-[clamp(0.95rem,1.65vw,1.28rem)] py-[clamp(0.44rem,0.82vh,0.62rem)] shadow-[0_10px_28px_rgba(168,85,247,0.16)]">
               <span className="whitespace-nowrap font-display text-[clamp(0.9rem,1.16vw,1.02rem)] font-semibold leading-none text-[#55409b]">{copy.progressHint}</span>
-              <div className="relative h-[clamp(0.48rem,0.98vh,0.64rem)] flex-1 overflow-visible rounded-full bg-purple-50 shadow-inner shadow-purple-100">
+              <div className="relative h-[clamp(0.82rem,1.5vh,1rem)] flex-1 overflow-visible rounded-full bg-purple-50 shadow-inner shadow-purple-100">
                 <div className="absolute inset-0 rounded-full bg-gradient-to-r from-purple-100/80 via-purple-50 to-sky-50" />
                 <div
                   className="absolute inset-y-0 left-0 rounded-full shadow-[0_0_18px_rgba(168,85,247,0.28)] transition-all duration-500"
-                  style={{ width: `${lessonProgressPercent}%`, background: masterProgressGradient }}
+                  style={{ width: `${lessonProgressPercent}%`, background: 'linear-gradient(to right, #b54df2, #9742f5, #7040ed)' }}
                 />
                 <div
                   className="absolute top-[64%] h-[clamp(3.55rem,6.25vw,4.85rem)] w-[clamp(5.33rem,9.38vw,7.27rem)] -translate-x-1/2 -translate-y-1/2 transition-[left] duration-500 ease-in-out"
@@ -3705,7 +3643,7 @@ export default function InteractiveLessonRoom({
               }}
               disabled={!masterTaskReady || finished !== null}
               className="inline-flex min-h-[2.4rem] items-center justify-center gap-2 rounded-full px-[clamp(1.18rem,2vw,1.72rem)] py-[clamp(0.42rem,0.78vh,0.58rem)] font-display text-[clamp(0.82rem,1.15vw,0.98rem)] font-semibold text-white shadow-[0_10px_24px_rgba(168,85,247,0.28)] transition hover:-translate-y-0.5 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-60 disabled:text-white/90 disabled:shadow-[0_8px_18px_rgba(168,85,247,0.12)]"
-              style={{ background: masterProgressGradient }}
+              style={{ background: 'linear-gradient(to right, #b54df2, #9742f5, #7040ed)' }}
             >
               {copy.next} <ArrowRight className="h-4 w-4" />
             </button>
@@ -3719,32 +3657,58 @@ export default function InteractiveLessonRoom({
 
   const room = (
     <div className="fixed inset-0 z-50 overflow-x-hidden overflow-y-auto bg-gradient-to-br from-pink-50 via-violet-50 to-sky-50 dark:bg-[#150923] dark:bg-none">
-      <div className={`mx-auto flex min-h-screen w-full flex-col px-4 sm:px-6 lg:px-8 ${lesson.type === 'theory' ? 'max-w-[1510px] py-2' : 'max-w-6xl py-5'}`}>
-        <div className="mb-5 flex items-center justify-between gap-3 rounded-3xl border border-white bg-white px-4 py-3 shadow-sm dark:border-purple-800 dark:bg-[#211331] dark:shadow-none">
-          <button onClick={exitLesson} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 text-sm font-body font-800 text-purple-500 transition hover:bg-purple-50 hover:text-purple-700 dark:text-purple-200 dark:hover:bg-purple-900 dark:hover:text-white">
-            <ArrowLeft className="h-4 w-4" /> {copy.exit}
-          </button>
-          <div className="flex items-center gap-3">
-            {lesson.type !== 'theory' && displayedTasks.length > 0 && finished === null && <LessonProgress current={idx} total={displayedTasks.length} />}
-            <div className="rounded-2xl border border-pink-100 bg-pink-50 px-3 py-2 text-sm font-body font-800 text-pink-500 dark:border-purple-700 dark:bg-[#2b1a3d] dark:text-pink-200">
-              {finished === null && (lesson.type === 'theory' ? copy.theoryLesson : displayedTasks.length > 0 && copy.taskProgress(idx + 1, displayedTasks.length))}
+      {lesson.type === 'theory' ? (
+        <header className="student-dashboard-header sticky top-0 z-40 glass border-b border-pink-100">
+          <div className="relative mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
+            <div className="relative flex shrink-0 items-center">
+              <Link to="/" className="flex shrink-0 items-center gap-2">
+                <span className="student-dashboard-brand bg-gradient-to-r from-pink-400 via-purple-400 to-blue-400 bg-clip-text font-display text-2xl font-black text-transparent">Vetoschool</span>
+              </Link>
+              <button type="button" onClick={exitLesson} className="student-dashboard-shop-back" aria-label={lang === 'en' ? 'Back' : 'Назад'} title={lang === 'en' ? 'Back' : 'Назад'}>
+                <ArrowLeft className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex shrink-0 flex-nowrap items-center gap-3 whitespace-nowrap [&>*]:shrink-0">
+              <ThemeToggle className="student-dashboard-theme" />
+              <div className="student-dashboard-languages flex gap-1 rounded-full px-1 py-1">
+                {(['ru', 'en', 'ua'] as Lang[]).map(value => (
+                  <button key={value} type="button" aria-pressed={lang === value} onClick={() => changeLanguage(value)}
+                    className="rounded-full px-2.5 py-1 font-body text-xs font-700 uppercase transition-colors">{value}</button>
+                ))}
+              </div>
+              <button type="button" onClick={onStarBalanceClick} disabled={!onStarBalanceClick} className="hidden items-center gap-1.5 rounded-full border border-yellow-300 bg-gradient-to-r from-yellow-100 to-amber-100 px-3 py-1.5 transition-transform hover:scale-105 sm:flex" title={lang === 'en' ? 'Your balance' : lang === 'ua' ? 'Твій баланс' : 'Твой баланс'}>
+                <img src="/dashboard/rating-user-star.png?v=20260815" alt="" aria-hidden="true" className="h-6 w-6 scale-[1.22] object-contain drop-shadow-[0_4px_7px_rgba(217,119,6,0.2)]" />
+                <span className="font-display text-sm font-black text-yellow-700">{studentProfile?.starBalance ?? 0}</span>
+              </button>
+              <div className="hidden text-right sm:block">
+                <div className="font-display text-sm font-bold text-purple-700">{studentProfile?.name || 'Vetoschool'}</div>
+                <div className="mt-0.5 flex items-center justify-end gap-1 font-body text-xs text-purple-400">
+                  <span aria-hidden="true" className={`student-status-dot${isActiveStudent ? ' student-status-dot--active' : ''}`} />
+                  {isActiveStudent ? (lang === 'en' ? 'Active' : lang === 'ua' ? 'Активний' : 'Активен') : (lang === 'en' ? 'Pending' : lang === 'ua' ? 'Очікує' : 'Ожидает')}
+                </div>
+              </div>
+              <StudentAvatar avatar={equippedAvatar} name={studentProfile?.name || 'Vetoschool'} lang={lang} onChoose={onStarBalanceClick} />
+              {onLogout && <StudentAccountMenu lang={lang} onLogout={onLogout} />}
             </div>
           </div>
-        </div>
+        </header>
+      ) : null}
+      <div className={`mx-auto flex w-full flex-col ${lesson.type === 'theory' ? 'max-w-[100rem] px-2 py-2 sm:px-4' : 'min-h-screen max-w-6xl px-4 py-5 sm:px-6 lg:px-8'}`}>
+        {lesson.type !== 'theory' && <div className="mb-5 flex items-center justify-between gap-3 rounded-[1.75rem] border border-white/80 bg-white/80 px-4 py-3 shadow-xl shadow-purple-100/45 backdrop-blur dark:border-white/10 dark:bg-[#211331] dark:shadow-none">
+          <button onClick={exitLesson} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 font-display text-sm font-bold text-purple-500 transition hover:bg-purple-50 hover:text-pink-500 dark:text-purple-200 dark:hover:bg-purple-900 dark:hover:text-white">
+            <ArrowLeft className="h-4 w-4" /> {copy.exit}
+          </button>
+          {lesson.type !== 'theory' && <div className="flex items-center gap-3">
+            {displayedTasks.length > 0 && finished === null && <LessonProgress current={idx} total={displayedTasks.length} />}
+            <div className="rounded-2xl border border-pink-100 bg-pink-50 px-3 py-2 text-sm font-body font-800 text-pink-500 dark:border-purple-700 dark:bg-[#2b1a3d] dark:text-pink-200">
+              {finished === null && displayedTasks.length > 0 && copy.taskProgress(idx + 1, displayedTasks.length)}
+            </div>
+          </div>}
+        </div>}
         <div className={`flex flex-1 items-start justify-center ${lesson.type === 'theory' ? 'pt-0' : 'pt-6 sm:pt-10'}`}>
-          <div className={`w-full ${lesson.type === 'theory' ? '' : 'rounded-[2rem] border border-white bg-gradient-to-br from-white via-white to-pink-50 p-4 shadow-2xl shadow-purple-100/60 dark:border-purple-800 dark:bg-[#211331] dark:bg-none dark:shadow-none sm:p-6 lg:p-8'}`}>
-          <AnimatePresence>
-            {teacherHint && finished === null && (
-              <motion.div
-                initial={{ opacity: 0, y: -12, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -8 }}
-                className="mb-5 rounded-3xl border border-yellow-200 bg-gradient-to-r from-yellow-50 via-pink-50 to-purple-50 px-5 py-4 text-center font-body text-base font-black text-purple-800 shadow-lg shadow-yellow-100/60 dark:border-yellow-500/30 dark:from-[#35240c] dark:via-[#311536] dark:to-[#211331] dark:text-yellow-100"
-              >
-                <span className="mr-2">💡</span>{teacherHint}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div className={`w-full ${lesson.type === 'theory' ? 'relative min-h-[calc(100dvh-5rem)] overflow-hidden rounded-[2rem] bg-[#fbf7ff] px-3 pb-5 pt-4 text-purple-950 shadow-[0_28px_80px_rgba(126,34,206,0.12)] dark:bg-[#0a0613] dark:text-purple-100 dark:shadow-none sm:px-5 lg:px-7' : 'rounded-[2rem] border border-white bg-gradient-to-br from-white via-white to-pink-50 p-4 shadow-2xl shadow-purple-100/60 dark:border-purple-800 dark:bg-[#211331] dark:bg-none dark:shadow-none sm:p-6 lg:p-8'}`}>
+          {lesson.type === 'theory' && <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(255,240,251,0.86),rgba(240,246,255,0.94))] dark:bg-[linear-gradient(135deg,rgba(14,4,32,0.96),rgba(21,8,46,0.94)_50%,rgba(10,18,48,0.96))]" />}
+          <div className={lesson.type === 'theory' ? 'relative z-10' : undefined}>
           {lesson.type !== 'theory' && (
             <div className="mb-6 text-center">
               <div className="mb-3 inline-flex items-center gap-2 rounded-2xl border border-purple-100 bg-white px-4 py-2 text-xs font-body font-800 uppercase tracking-wider text-purple-400 shadow-sm dark:border-purple-700 dark:bg-[#2b1a3d] dark:text-purple-200">
@@ -3771,7 +3735,7 @@ export default function InteractiveLessonRoom({
             <div className="space-y-6">
               <TheoryLessonView content={theoryTask.payload_json} fallbackTitle={lesson.title} lang={lang} />
               <div className="flex justify-center pt-6">
-                <button onClick={() => { playButtonSound('study'); void finish(); }} style={{ background: masterProgressGradient }} className="inline-flex items-center gap-2 rounded-2xl px-6 py-3 font-display text-sm font-black text-white shadow-xl shadow-purple-200/50 transition hover:-translate-y-0.5 hover:brightness-105 hover:shadow-2xl dark:shadow-none">
+                <button onClick={() => void finish()} className="trial-booking-start-button shop-button-static-gradient relative inline-flex items-center gap-2 overflow-hidden rounded-full px-6 py-3 font-display text-sm font-black text-white">
                   <CheckCircle2 className="h-5 w-5" /> {copy.studied}
                 </button>
               </div>
@@ -3806,7 +3770,7 @@ export default function InteractiveLessonRoom({
                 {cur.mechanic_type === 'category_sorting' && <CategorySortingTask payload={cur.payload_json} onDone={nextTask} onEvent={emitTaskEvent} lang={lang} />}
                 {cur.mechanic_type === 'cipher_decoder' && <CipherDecoderTask payload={cur.payload_json} onDone={nextTask} onEvent={emitTaskEvent} lang={lang} />}
                 {cur.mechanic_type === 'word_search' && <WordSearchTask payload={cur.payload_json} onDone={nextTask} onEvent={emitTaskEvent} lang={lang} />}
-                {cur.mechanic_type === 'speaking_practice' && <SpeakingPracticeTask payload={cur.payload_json} onDone={nextTask} onEvent={emitTaskEvent} lang={lang} />}
+                {cur.mechanic_type === 'speaking_practice' && <SpeakingPracticeTask payload={cur.payload_json} onDone={nextTask} onEvent={emitTaskEvent} lang={lang} onPlayPrompt={(text, promptLang) => playTaskPrompt(cur, text, promptLang)} onStopVoice={() => stopTaskVoice(cur)} />}
                 {cur.mechanic_type === 'digital_coloring' && <DigitalColoringTask payload={cur.payload_json} onDone={nextTask} onEvent={emitTaskEvent} lang={lang} />}
                 {cur.mechanic_type === 'true_false' && <TrueFalseTask payload={cur.payload_json} onDone={nextTask} onEvent={emitTaskEvent} lang={lang} />}
                 {cur.mechanic_type === 'mini_shop' && <MiniShopTask payload={cur.payload_json} onDone={nextTask} onEvent={emitTaskEvent} lang={lang} />}
@@ -3823,6 +3787,7 @@ export default function InteractiveLessonRoom({
           {finished !== null && (
             <CompletionCelebration stars={finished} summary={finishSummary} showScore={lesson.type !== 'theory'} copy={copy} onExit={exitLesson} />
           )}
+          </div>
           </div>
         </div>
       </div>

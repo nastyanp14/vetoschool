@@ -1,0 +1,103 @@
+.teacher-profile {
+  --profile-ink: #66349a;
+  --profile-heading: #772dbb;
+  --profile-muted: #8a6ca7;
+  --profile-border: #eadcf9;
+  --profile-surface: rgba(255, 255, 255, 0.8);
+  --profile-field: rgba(255, 255, 255, 0.88);
+  --profile-soft: #f7efff;
+  --profile-selected: linear-gradient(120deg, #fbe9f6, #eee6ff);
+  padding-block: 12px 24px;
+  color: var(--profile-ink);
+  font-family: 'Nunito', sans-serif;
+}
+
+.teacher-profile__layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: start; gap: 24px; }
+.teacher-profile__panel { min-width: 0; border: 1px solid var(--profile-border); border-radius: 28px; background: var(--profile-surface); box-shadow: 0 8px 32px rgba(107, 54, 161, 0.045); }
+.teacher-profile h3 { color: var(--profile-heading); font-family: 'Nunito', sans-serif; font-size: 20px; font-weight: 900; line-height: 1.3; }
+
+.teacher-profile__photo { position: relative; overflow: hidden; padding: 28px 24px 24px; text-align: center; }
+.teacher-profile__photo h3 { position: relative; font-size: 18px; }
+.teacher-profile__avatar { position: relative; display: flex; justify-content: center; width: fit-content; margin: 22px auto 16px; padding: 6px; border: 1px solid var(--profile-border); border-radius: 50%; background: var(--profile-field); box-shadow: 0 8px 22px rgba(131, 67, 190, 0.1); }
+.teacher-profile__avatar > .user-portrait { width: 112px; height: 112px; font-size: 36px; box-shadow: none; }
+.teacher-profile__name { overflow-wrap: anywhere; font-size: 18px; font-weight: 900; line-height: 1.4; }
+.teacher-profile__photo-role { margin-top: 4px; color: var(--profile-muted); font-size: 13px; }
+.teacher-profile__photo-actions { display: grid; gap: 12px; margin-top: 24px; }
+.teacher-profile__button { position: relative; display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 9px; padding: 12px 22px; border: 1px solid transparent; border-radius: 999px; font-size: 14px; font-weight: 800; line-height: 1.35; text-align: center; cursor: pointer; transition: box-shadow 180ms, background-color 180ms, filter 180ms; }
+.teacher-profile__button svg { flex-shrink: 0; }
+.teacher-profile__button--primary { background: linear-gradient(100deg, #b54df2, #9742f5, #7040ed); color: #fff; box-shadow: 0 6px 16px rgba(133, 73, 236, 0.2); }
+.teacher-profile__button--primary:hover:not(:disabled) { filter: brightness(1.08); box-shadow: 0 8px 22px rgba(133, 73, 236, 0.28); }
+.teacher-profile__button--outline { border-color: #d4b4f0; background: var(--profile-field); color: var(--profile-heading); }
+.teacher-profile__button--outline:hover { background: var(--profile-soft); }
+.teacher-profile__button--remove { min-height: 40px; padding-block: 8px; color: var(--profile-muted); }
+.teacher-profile__button--remove:hover:not(:disabled) { color: #c04285; background: var(--profile-soft); }
+.teacher-profile__button:disabled { cursor: not-allowed; opacity: 0.5; box-shadow: none; }
+.teacher-profile__button--outline:has(input:disabled) { cursor: wait; opacity: 0.5; }
+.teacher-profile__photo-hint { color: var(--profile-muted); font-size: 12px; line-height: 1.5; }
+.teacher-profile__filename { overflow-wrap: anywhere; font-size: 12px; }
+.teacher-profile__error { margin-top: 14px; color: #c03165; font-size: 13px; line-height: 1.5; }
+
+.teacher-profile__form { padding: 28px; }
+.teacher-profile__section-heading { display: flex; align-items: center; gap: 12px; padding-bottom: 24px; border-bottom: 1px solid var(--profile-border); }
+.teacher-profile__role { margin-left: auto; padding: 6px 12px; border-radius: 999px; background: var(--profile-soft); color: var(--profile-heading); font-size: 12px; font-weight: 800; }
+.teacher-profile__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 20px; margin-top: 24px; }
+.teacher-profile__field { display: grid; min-width: 0; align-content: start; gap: 9px; font-size: 13px; font-weight: 800; }
+.teacher-profile__field input, .teacher-profile__email { width: 100%; min-width: 0; min-height: 50px; padding: 13px 16px; border: 1px solid var(--profile-border); border-radius: 16px; background: var(--profile-field); color: var(--profile-ink); font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1.5; }
+.teacher-profile__field input { transition: border-color 180ms, box-shadow 180ms; }
+.teacher-profile__field input:hover:not(:disabled) { border-color: #cba6ed; }
+.teacher-profile__field input:focus { outline: none; border-color: #a96de3; box-shadow: 0 0 0 4px rgba(173, 117, 230, 0.12); }
+.teacher-profile__email { display: flex; align-items: center; gap: 10px; background: var(--profile-soft); color: var(--profile-muted); }
+.teacher-profile__email svg { flex-shrink: 0; }
+.teacher-profile__email span { overflow-wrap: anywhere; }
+.teacher-profile__languages { min-width: 0; margin-top: 26px; }
+.teacher-profile__languages legend { margin-bottom: 12px; font-size: 13px; font-weight: 800; }
+.teacher-profile__language-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.teacher-profile__language { display: flex; min-height: 56px; align-items: center; gap: 9px; padding: 12px; border: 1px solid var(--profile-border); border-radius: 16px; background: var(--profile-field); color: var(--profile-ink); font-size: 13px; font-weight: 700; text-align: left; transition: border-color 180ms, background-color 180ms, box-shadow 180ms; }
+.teacher-profile__language:hover:not(:disabled) { border-color: #c89cec; background: var(--profile-soft); }
+.teacher-profile__language[aria-pressed='true'] { border-color: #c89cec; background: var(--profile-selected); color: var(--profile-heading); box-shadow: 0 2px 6px rgba(131, 67, 190, 0.05); }
+.teacher-profile__language-check { display: grid; place-items: center; width: 17px; flex-shrink: 0; margin-left: auto; }
+.teacher-profile__footer { display: flex; justify-content: flex-end; margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--profile-border); }
+.teacher-profile__footer .teacher-profile__button { min-width: 170px; }
+.teacher-profile__button:focus-visible, .teacher-profile__button:focus-within, .teacher-profile__language:focus-visible { outline: 3px solid #b07ae3; outline-offset: 3px; }
+.teacher-profile__spinner { animation: teacher-profile-spin 1s linear infinite; }
+@keyframes teacher-profile-spin { to { transform: rotate(360deg); } }
+
+html.dark .teacher-profile {
+  --profile-ink: #e5d3f8;
+  --profile-heading: #e5c5ff;
+  --profile-muted: #b8a0cf;
+  --profile-border: #50336b;
+  --profile-surface: rgba(39, 21, 61, 0.88);
+  --profile-field: rgba(29, 15, 48, 0.75);
+  --profile-soft: #352048;
+  --profile-selected: linear-gradient(120deg, #4a285b, #3f2866);
+}
+html.dark .teacher-profile__error { color: #ff9bbf; }
+
+@media (max-width: 1023px) {
+  .teacher-profile__layout { grid-template-columns: 250px minmax(0, 1fr); gap: 18px; }
+  .teacher-profile__form { padding: 22px; }
+  .teacher-profile__photo { padding-inline: 20px; }
+  .teacher-profile__language-options { grid-template-columns: 1fr; }
+}
+@media (max-width: 767px) {
+  .teacher-profile__layout { grid-template-columns: minmax(0, 1fr); }
+  .teacher-profile__photo-actions { max-width: 320px; margin-inline: auto; }
+  .teacher-profile__photo { padding: 24px; }
+  .teacher-profile__language-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .teacher-profile__language { flex-wrap: wrap; }
+  .teacher-profile__language-check { display: none; }
+}
+@media (max-width: 479px) {
+  .teacher-profile__form { padding: 20px 16px; }
+  .teacher-profile__section-heading { flex-wrap: wrap; gap: 10px; }
+  .teacher-profile__section-heading h3 { flex: 1; font-size: 18px; }
+  .teacher-profile__fields { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .teacher-profile__language-options { grid-template-columns: minmax(0, 1fr); }
+  .teacher-profile__language { flex-wrap: nowrap; }
+  .teacher-profile__language-check { display: grid; }
+  .teacher-profile__footer .teacher-profile__button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .teacher-profile *, .teacher-profile *::before { transition: none; animation: none; }
+}

@@ -166,7 +166,7 @@ export function TeacherStudentProfile({
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="rounded-3xl border border-purple-100 bg-white/65 p-4">
           <div className="flex items-center gap-4">
-            <TeacherAvatar name={student.name} size="lg" />
+            <TeacherAvatar avatarId={student.avatarId} name={student.name} size="lg" />
             <div className="min-w-0">
               <h3 className="truncate font-display text-2xl font-black text-purple-700">{student.name}</h3>
               <p className="truncate font-body text-sm text-purple-400">{student.email}</p>

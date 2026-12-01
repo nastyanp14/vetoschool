@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
+import { aiTutorDevPlugin } from "./src/server/ai-tutor/devPlugin";
 import { componentTagger } from "lovable-tagger";
 import { handleCreateStripeCheckoutSession, handleCreateStripePortalSession, handleStripeWebhook } from "./src/lib/stripeCheckoutServer";
 
@@ -140,7 +141,7 @@ export default defineConfig(({ mode }) => ({
       overlay: false,
     },
   },
-  plugins: [react(), stripeCheckoutDevServerPlugin(mode), mode === "development" && componentTagger()].filter(Boolean),
+  plugins: [react(), aiTutorDevPlugin(loadEnv(mode, process.cwd(), "")), stripeCheckoutDevServerPlugin(mode), mode === "development" && componentTagger()].filter(Boolean),
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

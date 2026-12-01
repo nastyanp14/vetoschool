@@ -1,0 +1,306 @@
+.meet-section,.meet-room { --meet-text:#54328a; --meet-muted:#8675aa; --meet-line:#eadff3; --meet-surface:rgba(255,255,255,.8); color:var(--meet-text); font-family:'Nunito',sans-serif; }
+.dark .meet-section,.dark .meet-room { --meet-text:#eee4ff; --meet-muted:#bbacd5; --meet-line:#4a3768; --meet-surface:#281e3e; }
+.meet-section { display:flex; flex-direction:column; gap:20px; }
+.meet-section button,.meet-room button { transition:background .18s,box-shadow .18s,transform .18s; }
+.meet-section button:focus-visible,.meet-room button:focus-visible,.meet-room input:focus-visible,.meet-room select:focus-visible { outline:3px solid #a78bfa; outline-offset:4px; }
+.meet-banner { position:relative; overflow:hidden; border-radius:28px; background:linear-gradient(110deg,#dfd2ff,#f6ddf5); height:260px; }
+.meet-banner-art { position:absolute; right:0; top:0; display:block; width:auto; height:100%; max-width:100%; object-fit:contain; mask-image:linear-gradient(to right,transparent,#000 25%); }
+.meet-banner-copy { position:absolute; left:4.4%; top:50%; transform:translateY(-50%); width:42%; color:#6722cb; }
+.meet-banner-copy :is(h1,h2) { margin:6px 0 12px; font-size:clamp(28px,3.3vw,48px); font-weight:900; line-height:1.1; letter-spacing:-1px; }
+.meet-banner-copy p:first-child { text-transform:uppercase; letter-spacing:2px; font-size:11px; font-weight:800; }
+.meet-banner-copy .meet-banner-subtitle { font-size:clamp(14px,1.65vw,21px); font-weight:600; line-height:1.45; max-width:330px; }
+.dark .meet-banner { background:#10082b; }
+.dark .meet-banner-copy { color:#fff; }
+.meet-demo-note { padding:11px 16px; border-radius:14px; background:#ede5fb; color:#745497; font-size:12px; line-height:1.5; }
+.dark .meet-demo-note { background:#34254c; color:#d0bdea; }
+.meet-next,.meet-card { display:flex; align-items:center; gap:20px; padding:24px; border:1px solid var(--meet-line); border-radius:28px; background:var(--meet-surface); }
+.meet-next { background:linear-gradient(110deg,#e2d5fa,#e5d7f9); border-color:#dcd0f2; color:#6722cb; padding:28px 24px; }
+.meet-next .meet-eyebrow,.meet-next .meet-muted,.meet-next .meet-meta { color:#6722cb; }
+.dark .meet-next { background:linear-gradient(110deg,#382c3b,#2d233f); border-color:var(--meet-line); color:#fff; }
+.dark .meet-next,.dark .meet-empty { background:rgba(27,12,47,.72); border-color:rgba(168,85,247,.28); }
+.dark .meet-card { background:rgba(27,12,47,.72); border-color:rgba(168,85,247,.28); }
+.dark .meet-next .meet-eyebrow,.dark .meet-next .meet-muted,.dark .meet-next .meet-meta { color:#fff; }
+.meet-lesson-icon { display:grid; place-items:center; flex-shrink:0; width:70px; height:70px; border-radius:24px; background:linear-gradient(135deg,#f5eaff,#fdf2fc); }
+.meet-lesson-icon img { width:54px; height:54px; object-fit:contain; }
+.meet-calendar { background:#d7c5f2; }
+.dark .meet-calendar { background:#4b315d; border:1px solid #8c5ca8; }
+.meet-lesson-copy { flex:1; min-width:0; }
+.meet-lesson-copy h3 { color:#6722cb; font-size:22px; font-weight:900; line-height:1.3; overflow-wrap:anywhere; }
+.dark .meet-lesson-copy h3 { color:#fff; }
+.meet-eyebrow { color:var(--meet-muted); font-size:16px; font-weight:600; margin-bottom:5px; }
+.meet-muted { margin-top:8px; color:var(--meet-muted); line-height:1.5; font-size:14px; }
+.meet-meta { display:flex; flex-wrap:wrap; gap:10px 20px; margin-top:12px; font-size:14px; color:var(--meet-muted); }
+.meet-meta>span { display:inline-flex; align-items:center; gap:7px; }
+.meet-meta svg { color:#ae7fdf; flex-shrink:0; }
+.meet-avatar,.meet-initial { height:27px; width:27px; border-radius:50%; object-fit:cover; }
+.meet-meta .meet-initial { display:inline-grid; place-items:center; background:#efe3f8; color:#865ab2; font-size:12px; font-weight:800; }
+.dark .meet-meta .meet-initial { background:#4b315d; border:1px solid #8c5ca8; color:#d9b9ff; }
+.meet-button { display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:54px; padding:14px 24px; border-radius:24px; font-weight:800; font-size:15px; flex-shrink:0; }
+.meet-button:is(.meet-lesson-action,.meet-teacher-create) { gap:8px; min-height:46px; padding:10px 20px; font-size:14px; line-height:20px; }
+.meet-button:is(.meet-lesson-action,.meet-teacher-create) svg { width:18px; height:18px; flex-shrink:0; }
+.meet-section .meet-button.meet-lesson-action { border-radius:9999px; }
+.meet-primary { background:linear-gradient(110deg,#a68bff,#947df7); color:white; box-shadow:0 5px 12px #a58bd526; }
+.meet-primary:hover { box-shadow:0 6px 18px #956bc945; transform:translateY(-1px); }
+.meet-secondary { background:#f5edf9; color:#793ac1; }
+.meet-secondary:hover { background:#eddef9; }
+.dark .meet-secondary { background:#3e2d58; color:#d5b6ff; }
+.meet-tabs-scroll { overflow-x:auto; padding:2px 2px 10px; scrollbar-width:thin; }
+.meet-tabs .meet-tab-list { background:transparent; height:auto; padding:0; gap:8px; }
+.meet-tabs .meet-tab { border-radius:24px; min-height:48px; padding:12px 25px; font-size:15px; font-weight:800; color:var(--meet-muted); }
+.meet-tabs .meet-tab[data-state=active] { color:#7925dc; background:#eadcff; box-shadow:none; }
+.dark .meet-tabs .meet-tab[data-state=active] { color:#e0c9ff; background:#483068; }
+.meet-list { display:flex; flex-direction:column; gap:12px; margin-top:6px; }
+.meet-list[data-state=inactive] { display:none; }
+.meet-card-heading { display:flex; align-items:center; flex-wrap:wrap; gap:7px 14px; }
+.meet-status { font-size:11px; font-weight:700; border-radius:20px; padding:4px 9px; background:#f2ebfa; color:#8a64ac; width:fit-content; }
+.meet-status-ready { background:#eaf7ef; color:#478866; }
+.meet-status-completed { background:#eeedf4; color:#847992; }
+.dark .meet-status-completed { background:#4b315d; border:1px solid #8c5ca8; color:#d9b9ff; }
+.meet-empty { text-align:center; border:1px solid var(--meet-line); background:var(--meet-surface); border-radius:28px; padding:36px 20px; }
+.meet-empty-icon { display:grid; place-items:center; margin:0 auto 16px; width:68px; height:68px; border-radius:24px; background:#f1e8fb; color:#a378d6; }
+.dark .meet-empty-icon { background:#4b315d; border:1px solid #8c5ca8; color:#d9b9ff; }
+.dark .meet-card .meet-lesson-icon { background:#4b315d; border:1px solid #8c5ca8; }
+.meet-empty h3 { color:#6722cb; font-size:20px; font-weight:800; }
+.meet-empty p { color:#6722cb; margin-top:8px; font-size:14px; }
+.dark .meet-empty h3,.dark .meet-empty p { color:#fff; }
+.meet-details-overlay[data-state] {
+  z-index:89;
+}
+.meet-dialog[role="dialog"] {
+  --details-text:#6425ad;
+  --details-muted:#9275b2;
+  z-index:90;
+  display:block;
+  width:calc(100% - 32px);
+  max-width:560px;
+  max-height:calc(100dvh - 32px);
+  overflow-y:auto;
+  padding:0;
+  border:1px solid #f7efff;
+  border-radius:30px;
+  color:var(--details-text);
+  background:linear-gradient(145deg,#fffaff,#f2e9ff);
+  box-shadow:0 30px 90px #36134f45,inset 0 0 0 5px #ffffff45;
+  font-family:'Nunito',sans-serif;
+  scrollbar-width:thin;
+  scrollbar-color:#ccb0ed transparent;
+}
+.meet-details-hero { position:relative; isolation:isolate; min-height:184px; overflow:hidden; background:linear-gradient(115deg,#efe2ff,#eddaff 55%,#f8dff3); }
+.meet-details-art { position:absolute; z-index:-1; top:0; right:0; width:85%; height:100%; object-fit:cover; object-position:right center; -webkit-mask-image:linear-gradient(to right,transparent,#000 65%); mask-image:linear-gradient(to right,transparent,#000 65%); }
+.meet-details-heading { width:64%; padding:32px 0 26px 28px; }
+.meet-details-wordmark { display:block; font-size:10px; letter-spacing:2px; font-weight:900; color:#8e56c8; }
+.meet-details-heading>p { margin:10px 0 8px; color:var(--details-text); font-family:'Fredoka','Nunito',sans-serif; font-size:28px; font-weight:900; line-height:1.15; }
+.meet-details-heading>p:last-child { max-width:215px; margin:0; font-family:'Nunito',sans-serif; font-size:13px; font-weight:600; line-height:1.5; color:#8052a6; }
+.meet-details-body { margin:0 10px 10px; padding:24px 20px 20px; border:1px solid #fff; border-radius:24px; background:#ffffffa3; box-shadow:0 4px 20px #9f73d214; }
+.meet-details-summary { margin-bottom:20px; }
+.meet-details-summary h2 { margin-top:10px; color:var(--details-text); font-family:'Fredoka','Nunito',sans-serif; font-weight:900; font-size:28px; line-height:1.25; letter-spacing:0; overflow-wrap:anywhere; }
+.meet-details-status { display:inline-flex; align-items:center; gap:6px; padding:6px 11px; border-radius:9999px; background:#eee4fc; color:#8050b8; font-size:12px; font-weight:800; }
+.meet-details-status-completed { background:#e4f8ed; color:#258360; }
+.meet-details-status-cancelled { background:#fde9f0; color:#ac4672; }
+.meet-details-grid { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); gap:12px; }
+.meet-details-field { display:flex; align-items:flex-start; gap:12px; min-width:0; padding:16px; border:1px solid #e9d9f7; border-radius:20px; background:linear-gradient(120deg,#fffaff,#f3eafa); box-shadow:0 4px 10px #8d56be08,inset 0 1px 0 #fff; }
+.meet-details-field>div { min-width:0; }
+.meet-details-field dt { margin:1px 0 5px; color:var(--details-muted); font-size:11px; font-weight:800; }
+.meet-details-field dd { color:var(--details-text); font-size:14px; font-weight:800; line-height:1.45; overflow-wrap:anywhere; }
+.meet-details-icon { display:grid; place-items:center; flex-shrink:0; width:38px; height:38px; border-radius:13px; color:#a26bd8; background:#ead8fb; }
+.meet-details-date .meet-details-icon { color:#a56bd6; background:#f0defb; }
+.meet-details-time { display:block; margin-top:3px; color:#986ac1; font-size:15px; }
+.meet-details-teacher { grid-column:1/-1; align-items:center; background:linear-gradient(110deg,#f7f1ff,#fceffa); }
+.meet-details-teacher-avatar { display:grid; place-items:center; flex-shrink:0; height:46px; width:46px; border:2px solid #fff; border-radius:16px; object-fit:cover; background:linear-gradient(135deg,#dbc0fc,#edc9ef); color:#8042b5; font-size:21px; font-weight:900; box-shadow:0 4px 12px #a46ccc1a; }
+.meet-details-close { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:48px; margin-top:22px; padding:12px 20px; border-radius:9999px; background:linear-gradient(100deg,#b54df2,#9742f5,#7040ed); color:#fff; font-family:'Fredoka','Nunito',sans-serif; font-size:15px; font-weight:700; box-shadow:0 8px 18px #8549ec33; transition:filter .2s,box-shadow .2s; }
+.meet-details-close:hover { filter:brightness(1.08); box-shadow:0 10px 22px #8549ec45; }
+.meet-dialog>button:last-child { display:grid; place-items:center; top:12px; right:12px; width:36px; height:36px; border:1px solid #ffffffb3; border-radius:50%; background:#ffffffb8; color:#9967c6; opacity:1; box-shadow:0 3px 12px #834aaf14; transition:color .2s,background .2s; }
+.meet-dialog>button:last-child svg { width:20px; height:20px; }
+.meet-dialog>button:last-child:hover { color:#d14e88; background:#fff; }
+.meet-dialog button:focus-visible { outline:3px solid #b583eb; outline-offset:3px; }
+.dark .meet-dialog[role="dialog"] { --details-text:#eee4ff; --details-muted:#bbacd5; border-color:rgba(168,85,247,.28); background:#160b28; box-shadow:0 30px 90px #0c041d80; }
+.dark .meet-details-hero { background:#10082b; }
+.dark .meet-details-wordmark,.dark .meet-details-heading>p:last-child { color:#d9b9ff; }
+.dark .meet-details-body { border-color:rgba(168,85,247,.28); background:rgba(27,12,47,.72); box-shadow:none; }
+.dark .meet-details-field { border-color:rgba(168,85,247,.28); background:rgba(27,12,47,.72); box-shadow:none; }
+.dark .meet-details-icon { border:1px solid #8c5ca8; color:#d9b9ff; background:#4b315d; }
+.dark .meet-details-time { color:#d9b9ff; }
+.dark .meet-details-teacher-avatar { border:1px solid #8c5ca8; background:#4b315d; color:#d9b9ff; box-shadow:none; }
+.dark .meet-details-status { border:1px solid #8c5ca8; background:#4b315d; color:#d9b9ff; }
+.dark .meet-details-status-completed { background:#4b315d; color:#d9b9ff; }
+.dark .meet-details-status-cancelled { background:#663950; color:#ffc2d9; }
+.dark .meet-details-close { background:#3e2d58; color:#d5b6ff; box-shadow:none; }
+.dark .meet-details-close:hover { background:#4b376b; filter:none; box-shadow:none; }
+.dark .meet-dialog>button:last-child { border-color:rgba(168,85,247,.28); background:#281b3e; color:#d9b9ff; box-shadow:none; }
+.dark .meet-dialog>button:last-child:hover { background:#3e2d58; color:#ffc2d9; }
+@media (max-width:480px) {
+  .meet-dialog[role="dialog"] { width:calc(100% - 24px); max-height:calc(100dvh - 24px); border-radius:24px; }
+  .meet-details-hero { min-height:170px; }
+  .meet-details-heading { padding:28px 0 24px 20px; }
+  .meet-details-heading>p { font-size:24px; }
+  .meet-details-heading>p:last-child { font-size:12px; }
+  .meet-details-body { margin:0 7px 7px; padding:20px 14px 16px; border-radius:20px; }
+  .meet-details-summary h2 { font-size:24px; }
+  .meet-details-grid { grid-template-columns:1fr; gap:10px; }
+  .meet-details-field { align-items:center; padding:13px; border-radius:17px; }
+  .meet-details-field dt { margin-top:0; }
+  .meet-details-time { display:inline; margin-left:8px; }
+  .meet-details-close { margin-top:18px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .meet-dialog,.meet-details-overlay { animation:none !important; }
+  .meet-dialog button { transition:none; }
+}
+.meet-room-dialog { z-index:90; width:calc(100% - 32px); max-width:1320px; max-height:94dvh; overflow-y:auto; border-radius:28px; padding:0; border:0; }
+.meet-room { background:#faf6ff; min-height:100%; padding:24px; }
+.dark .meet-room { background:#1d152e; }
+.meet-room-header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-right:28px; margin-bottom:18px; }
+.meet-back { display:flex; align-items:center; gap:8px; font-size:13px; min-height:44px; }
+.meet-wordmark { font-weight:900; font-size:20px; color:#a077d4; }
+.meet-wordmark>span { font-weight:600; }
+.meet-prejoin { display:grid; grid-template-columns:1.25fr 1fr; gap:50px; align-items:center; padding:40px 10px 20px; }
+.meet-camera-preview { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:300px; border-radius:28px; background:linear-gradient(135deg,#e8ddf7,#dddafa); color:#70529e; padding:30px; text-align:center; }
+.meet-person-circle { display:grid; place-items:center; width:88px; height:88px; border-radius:50%; background:#ffffff91; color:#8c69b2; font-size:36px; font-weight:800; }
+.meet-camera-preview h3 { margin-top:20px; font-size:19px; font-weight:800; }
+.meet-camera-preview p { margin-top:6px; font-size:13px; }
+.meet-preview-badge { position:absolute; top:16px; left:16px; padding:5px 10px; background:#ffffff60; border-radius:20px; font-size:10px; }
+.meet-prejoin-controls,.meet-controls { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; padding-top:18px; }
+.meet-join-form h1,.meet-call-title h1 { font-size:26px; font-weight:900; line-height:1.2; }
+.meet-join-form label { display:flex; flex-direction:column; gap:7px; font-size:13px; font-weight:700; }
+.meet-join-form>label { margin:24px 0 16px; }
+.meet-join-form input,.meet-join-form select,.meet-chat-form input { border:1px solid var(--meet-line); border-radius:14px; padding:12px; background:var(--meet-surface); color:var(--meet-text); min-width:0; width:100%; }
+.meet-join-form fieldset { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:24px; }
+.meet-join-form legend { font-size:13px; font-weight:700; margin-bottom:10px; }
+.meet-join-form select { font-weight:400; opacity:.65; }
+.meet-join-form .meet-button { width:100%; }
+.meet-control { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; min-height:62px; min-width:68px; border-radius:18px; padding:10px 12px; background:var(--meet-surface); border:1px solid var(--meet-line); font-size:11px; font-weight:700; }
+.meet-control svg { width:21px; height:21px; }
+.meet-control[aria-pressed=true],.meet-control[aria-expanded=true] { background:#e6d8fc; color:#743cb6; border-color:#bf9fec; }
+.meet-leave { color:#bc4165; background:#ffe6ed; border-color:#ffdae5; }
+.meet-call-title { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin:22px 0 18px; }
+.meet-call-title>span { display:flex; align-items:center; gap:7px; color:var(--meet-muted); font-size:13px; }
+.meet-call-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.meet-call-layout.meet-chat-open { grid-template-columns:minmax(0,1fr) 290px; }
+.meet-video-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:12px; }
+.meet-video-tile { position:relative; display:grid; place-items:center; grid-column:span 2; min-height:200px; border-radius:24px; background:#e9e0f5; border:2px solid transparent; padding:30px 15px 50px; }
+.meet-video-tile:nth-child(-n+2) { grid-column:span 3; }
+.meet-video-tile.meet-active-tile { border-color:#a67ddd; }
+.meet-tile-1 { background:#f7e3ee; }.meet-tile-2 { background:#dfeefa; }.meet-tile-3 { background:#e5efe8; }.meet-tile-4 { background:#e4e0fa; }
+.meet-tile-name { position:absolute; left:16px; bottom:14px; text-align:left; color:#634a88; font-weight:800; font-size:13px; }
+.meet-tile-name small { display:block; font-size:10px; font-weight:500; }
+.meet-tile-mic { position:absolute; bottom:16px; right:14px; color:#9173b1; }
+.meet-raised-hand { position:absolute; right:15px; top:15px; color:#a16bc9; }
+.meet-tile-camera { position:absolute; left:12px; top:14px; display:flex; align-items:center; gap:5px; color:#9173b1; font-size:10px; }
+.meet-chat { display:flex; flex-direction:column; min-height:380px; max-height:460px; border:1px solid var(--meet-line); border-radius:24px; background:var(--meet-surface); padding:18px; }
+.meet-chat-heading { display:flex; justify-content:space-between; align-items:center; }.meet-chat-heading h2 { font-size:18px; font-weight:900; }
+.meet-icon-button { display:grid; place-items:center; min-width:44px; min-height:44px; border-radius:14px; color:#956aca; }.meet-icon-button:disabled { opacity:.35; }
+.meet-chat-hint { font-size:11px; color:var(--meet-muted); margin:4px 0 16px; }
+.meet-messages { flex:1; min-height:0; overflow-y:auto; }
+.meet-message { margin:0 0 12px; border-radius:16px; background:#f2ebfa; padding:12px; color:#72518f; }.meet-message-self { background:#e9e0fc; }
+.meet-message>div { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:11px; }.meet-message time { color:#8e7ca3; }.meet-message p { overflow-wrap:anywhere; font-size:13px; margin-top:5px; }
+.meet-chat-form { display:flex; gap:4px; padding-top:12px; }.meet-chat-form input { font-size:12px; }
+.meet-screen-placeholder { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border:1px dashed #ac8ad4; border-radius:24px; min-height:200px; gap:10px; margin-bottom:14px; }.meet-screen-placeholder p { font-size:12px; color:var(--meet-muted); }
+@media (max-width:1000px) { .meet-card,.meet-next { gap:14px; padding:20px; }.meet-button { padding:12px 18px; font-size:14px; }.meet-lesson-copy h3 { font-size:19px; }.meet-meta { gap:8px 12px; font-size:13px; }.meet-lesson-icon { width:58px; height:58px; }.meet-prejoin { gap:24px; }.meet-chat-open .meet-video-tile { grid-column:span 3; min-height:155px; }.meet-chat-open .meet-person-circle { width:60px; height:60px; font-size:26px; } }
+@media (max-width:700px) {
+  .meet-button:is(.meet-lesson-action,.meet-teacher-create) { min-height:44px; padding:10px 16px; }
+  .meet-section { gap:16px; }.meet-banner { border-radius:22px; display:flex; flex-direction:column; height:auto; }.meet-banner-copy { position:static; order:-1; transform:none; width:auto; padding:24px 24px 10px; }.meet-banner-copy :is(h1,h2) { font-size:30px; }.meet-banner-copy .meet-banner-subtitle { font-size:15px; max-width:none; }.meet-banner-art { position:static; width:100%; height:auto; mask-image:none; }
+  .meet-card,.meet-next { display:grid; grid-template-columns:48px minmax(0,1fr); align-items:start; gap:12px; padding:20px 16px; border-radius:22px; }.meet-lesson-icon { width:48px; height:48px; border-radius:17px; }.meet-lesson-icon img { width:40px; height:40px; }.meet-lesson-copy h3 { font-size:18px; }.meet-eyebrow { font-size:14px; }.meet-meta { gap:9px; font-size:12px; }.meet-meta>span:last-child { flex-basis:100%; }.meet-card>.meet-button,.meet-next>.meet-button { grid-column:1/-1; width:100%; min-height:44px; border-radius:18px; margin-top:5px; }.meet-tabs .meet-tab { padding:10px 17px; font-size:13px; }.meet-status { font-size:10px; }
+  .meet-room-dialog { width:100%; max-height:100dvh; height:100dvh; border-radius:0; }.meet-room { padding:16px; }.meet-room-header { padding-right:22px; }.meet-back { font-size:11px; }.meet-wordmark { font-size:16px; }.meet-prejoin { grid-template-columns:1fr; padding:22px 0 8px; gap:26px; }.meet-camera-preview { min-height:230px; }.meet-join-form h1,.meet-call-title h1 { font-size:22px; }.meet-control { min-width:60px; padding:9px; font-size:10px; }.meet-controls { gap:7px; }.meet-call-layout.meet-chat-open { grid-template-columns:minmax(0,1fr); }.meet-video-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.meet-video-tile,.meet-video-tile:nth-child(-n+2),.meet-chat-open .meet-video-tile { grid-column:span 1; min-height:145px; }.meet-video-tile.meet-active-tile { grid-column:1/-1; grid-row:1; min-height:215px; }.meet-person-circle { width:62px; height:62px; font-size:26px; }.meet-chat { min-height:300px; max-height:400px; }.meet-join-form fieldset { grid-template-columns:1fr; }
+}
+
+/* Real Vetoschool Meet room: light by default, existing palette retained for dark mode. */
+.meet-live-room { min-height:100dvh; overflow-x:hidden; background:radial-gradient(circle at 8% 2%,#eee4ff 0,transparent 31%),linear-gradient(145deg,#fcfaff,#f7f3fb); color:#432d61; padding:max(14px,env(safe-area-inset-top)) clamp(12px,2vw,28px) max(14px,env(safe-area-inset-bottom)); }
+.meet-live-room .meet-wordmark { color:#7845b8; }
+.meet-live-room .meet-back { color:#6f5a86; }
+.meet-live-room .meet-prejoin { max-width:1180px; margin:0 auto; min-height:calc(100dvh - 100px); }
+.meet-live-room .meet-camera-preview { overflow:hidden; min-height:min(52vw,480px); background:linear-gradient(145deg,#eee8f8,#e6e0f2); color:#6d548d; box-shadow:inset 0 0 0 1px #ffffffa8,0 18px 55px #6c4c8e18; }
+.meet-camera-preview video,.meet-video-tile video,.meet-screen-stage video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.meet-video-visible { opacity:1; visibility:visible; }
+.meet-video-hidden { opacity:0; visibility:hidden; }
+.meet-mirrored { transform:scaleX(-1); }
+.meet-live-room .meet-join-form { border:1px solid #e8def1; border-radius:28px; padding:clamp(22px,3vw,38px); background:#ffffffd9; box-shadow:0 24px 70px #64458718; backdrop-filter:blur(18px); }
+.meet-live-room .meet-join-form h1 { font-size:clamp(28px,4vw,44px); color:#3e2959; }
+.meet-live-room .meet-muted,.meet-live-room .meet-eyebrow { color:#86759a; }
+.meet-live-room .meet-control { color:#5d4774; background:#ffffffd9; border-color:#e4d9ee; box-shadow:0 8px 24px #6c4d8b12; backdrop-filter:blur(14px); }
+.meet-live-room .meet-control:hover:not(:disabled) { background:#fff; box-shadow:0 10px 28px #67458e20; }
+.meet-live-room .meet-control[aria-pressed=true],.meet-live-room .meet-control[aria-expanded=true] { color:#fff; background:#8059bd; border-color:#8059bd; }
+.meet-inline-error,.meet-call-error { border:1px solid #ed91aa; border-radius:16px; padding:12px 15px; background:#fff0f4; color:#9b3153; font-size:13px; }
+.meet-device-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:24px 0; }
+.meet-device-fields legend { grid-column:1/-1; margin-bottom:2px; color:#4a3464; font-weight:900; }
+.meet-device-card { display:grid; grid-template-columns:44px minmax(0,1fr); align-items:center; gap:12px; min-width:0; border:1px solid #eadff3; border-radius:18px; padding:12px; color:#503968; background:#fbf9fd; transition:border-color .18s,box-shadow .18s,background .18s; }
+.meet-device-card:focus-within { border-color:#a887d2; background:#fff; box-shadow:0 0 0 3px #a887d21c; }
+.meet-device-icon,.meet-settings-icon,.meet-device-empty>span { display:grid; place-items:center; width:42px; height:42px; border-radius:13px; color:#7a4fb2; background:#eee5f8; }
+.meet-device-icon svg { width:20px; height:20px; }
+.meet-device-content { min-width:0; }
+.meet-device-label { display:block; margin-bottom:3px; color:#806f91; font-size:10px; font-weight:900; letter-spacing:.07em; text-transform:uppercase; }
+.meet-device-select { position:relative; display:block; }
+.meet-device-select select { appearance:none; width:100%; min-width:0; overflow:hidden; border:0; padding:2px 24px 2px 0; color:#412d58; background:transparent; font:inherit; font-size:13px; font-weight:800; text-overflow:ellipsis; cursor:pointer; }
+.meet-device-select select:focus { outline:0; }.meet-device-select select:disabled { cursor:wait; opacity:.55; }
+.meet-device-select svg { position:absolute; pointer-events:none; right:0; top:50%; width:17px; height:17px; color:#9279aa; transform:translateY(-50%); }
+.meet-device-empty { grid-column:1/-1; display:flex; align-items:center; gap:12px; border:1px dashed #d8c8e6; border-radius:18px; padding:14px; color:#806f91; background:#faf7fc; font-size:12px; line-height:1.45; }
+.meet-mic-test { display:flex; align-items:flex-end; justify-content:center; gap:4px; margin:12px auto 0; color:#806f91; font-size:11px; }.meet-mic-test span { align-self:center; margin-right:5px; }.meet-mic-test i { width:4px; height:7px; border-radius:4px; background:#b7a7c7; transition:height .18s,background .18s; }.meet-mic-test i:nth-last-child(3) { height:11px; }.meet-mic-test i:nth-last-child(2) { height:15px; }.meet-mic-test-active i { height:15px; background:#8f65cf; }.meet-mic-test-active i:nth-last-child(3) { height:21px; }.meet-mic-test-active i:nth-last-child(2) { height:28px; }
+.meet-call-header { display:flex; align-items:center; gap:clamp(18px,3vw,42px); min-height:70px; padding:8px 6px 18px; }
+.meet-call-header>div { min-width:0; }.meet-call-header h1 { max-width:min(650px,60vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:clamp(17px,2vw,24px); font-weight:900; }.meet-call-header p { display:flex; align-items:center; margin-top:4px; color:#897a98; font-size:12px; }
+.meet-connection-dot,.meet-online-dot { display:inline-block; width:8px; height:8px; margin-right:7px; border-radius:50%; background:#e5a74c; }.meet-connected,.meet-online-dot { background:#50bd84; box-shadow:0 0 0 4px #50bd841c; }.meet-failed { background:#e85f80; }.meet-reconnecting { background:#e5a74c; }
+.meet-call-error { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }.meet-call-error button { text-decoration:underline; font-weight:800; }
+.meet-call-notice,.meet-observer-note { display:flex; align-items:center; gap:9px; margin-bottom:12px; border:1px solid #dbcbe9; border-radius:14px; padding:10px 13px; color:#694f83; background:#f5effb; font-size:12px; }.meet-call-notice button { margin-left:auto; }
+.meet-call-layout.meet-panel-open { grid-template-columns:minmax(0,1fr) minmax(280px,340px); }
+.meet-call-main { min-width:0; }
+.meet-video-grid { min-height:calc(100dvh - 195px); grid-auto-rows:minmax(180px,1fr); }
+.meet-video-grid.meet-grid-1 { grid-template-columns:1fr; }.meet-video-grid.meet-grid-1 .meet-video-tile { grid-column:auto; }
+.meet-video-grid.meet-grid-2,.meet-video-grid.meet-grid-4 { grid-template-columns:repeat(2,minmax(0,1fr)); }.meet-video-grid.meet-grid-2 .meet-video-tile,.meet-video-grid.meet-grid-4 .meet-video-tile { grid-column:auto; }
+.meet-video-grid.meet-grid-3 { grid-template-columns:repeat(2,minmax(0,1fr)); }.meet-video-grid.meet-grid-3 .meet-video-tile { grid-column:auto; }.meet-video-grid.meet-grid-3 .meet-video-tile:first-child { grid-column:1/-1; }
+.meet-video-tile { overflow:hidden; isolation:isolate; padding:30px 15px 50px; min-height:190px; background:linear-gradient(145deg,#f0e9f8,#e8e2f2); border-color:#e5daee; color:#50386b; box-shadow:0 16px 42px #5e437d10; }
+.meet-video-tile.meet-has-video::after { content:""; position:absolute; z-index:1; inset:auto 0 0; height:38%; background:linear-gradient(transparent,#0d0913ad); pointer-events:none; }
+.meet-video-tile .meet-person-circle { color:#7953a5; background:#ffffffa3; }
+.meet-video-tile .meet-tile-name,.meet-video-tile .meet-tile-mic,.meet-video-tile .meet-raised-hand { z-index:2; color:#5d407b; }.meet-video-tile .meet-tile-name small { color:#8f7aa4; }
+.meet-video-tile.meet-has-video .meet-tile-name,.meet-video-tile.meet-has-video .meet-tile-mic,.meet-video-tile.meet-has-video .meet-raised-hand { color:#fff; }.meet-video-tile.meet-has-video .meet-tile-name small { color:#e5daef; }
+.meet-video-tile.meet-active-tile { border-color:#9670cf; box-shadow:0 0 0 2px #9670cf2e; }
+.meet-screen-stage { position:relative; overflow:hidden; min-height:calc(100dvh - 330px); border-radius:22px; background:#e9e5ed; border:1px solid #ddd2e7; box-shadow:0 18px 50px #50376f18; }.meet-screen-stage video { object-fit:contain; }.meet-screen-stage span { position:absolute; z-index:2; left:14px; bottom:12px; border-radius:20px; padding:6px 10px; color:#fff; background:#321f49d9; font-size:12px; font-weight:800; }
+.meet-video-strip { display:grid; grid-template-columns:repeat(5,minmax(120px,1fr)); gap:10px; margin-top:10px; overflow-x:auto; }.meet-video-strip .meet-video-tile { grid-column:auto; min-height:130px; }
+.meet-waiting { display:grid; place-content:center; min-height:calc(100dvh - 210px); text-align:center; gap:10px; border:1px dashed #d7c9e4; border-radius:24px; color:#8a769e; background:#ffffff80; }.meet-waiting svg { margin:auto; }
+.meet-side-panel { display:flex; flex-direction:column; min-height:0; max-height:calc(100dvh - 195px); border:1px solid #e5daee; border-radius:22px; padding:18px; color:#4a3463; background:#fff; box-shadow:0 20px 60px #583d781a; }.meet-side-panel .meet-chat-hint { color:#8d7b9e; }.meet-side-panel .meet-message { color:#62477e; background:#f5effa; }.meet-side-panel .meet-message-self { background:#ece1f8; }.meet-side-panel .meet-chat-form input { color:#3f2b55; background:#fbf9fd; border-color:#e5d9ee; }
+.meet-participant-list { overflow-y:auto; }.meet-participant-row { display:grid; grid-template-columns:42px minmax(0,1fr) 14px; align-items:start; gap:10px; padding:12px 0; border-bottom:1px solid #eee6f3; }.meet-participant-avatar { display:grid; place-items:center; width:40px; height:40px; border-radius:50%; color:#70499c; background:#eee5f6; font-size:12px; font-weight:900; }.meet-participant-row strong,.meet-participant-row small { display:block; overflow-wrap:anywhere; }.meet-participant-row small { margin-top:3px; color:#8b799c; font-size:10px; line-height:1.4; }.meet-participant-row .meet-online-dot { align-self:center; margin:0; }
+.meet-moderation { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }.meet-moderation button { border-radius:10px; padding:5px 7px; background:#f0e8f7; color:#674d80; font-size:9px; }.meet-moderation .meet-kick { display:inline-flex; align-items:center; gap:3px; color:#a83355; background:#ffe5ec; }
+.meet-live-room .meet-controls { position:sticky; z-index:4; bottom:max(0px,env(safe-area-inset-bottom)); padding:14px 6px max(6px,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#f8f4fc 28%); }
+.meet-live-room .meet-controls .meet-control { min-width:72px; }.meet-live-room .meet-controls .meet-leave { color:#a73758; background:#ffe7ee; border-color:#f5cbd7; }.meet-live-room .meet-controls .meet-end { color:#fff; background:#c83d5e; border-color:#c83d5e; }
+.meet-modal-backdrop { position:fixed; z-index:20; inset:0; display:grid; place-items:center; padding:18px; }.meet-settings { width:min(660px,100%); max-height:90dvh; overflow-y:auto; border:1px solid #e5daee; border-radius:28px; padding:26px; color:#432d5d; background:#fff; box-shadow:0 30px 90px #39204d35; }.meet-settings-copy { display:flex; align-items:center; gap:12px; }.meet-settings-copy p { margin-top:2px; color:#8b799c; font-size:11px; }.meet-settings-intro { display:flex; align-items:center; gap:9px; margin:18px 0 0; border-radius:14px; padding:11px 13px; color:#6d5684; background:#f6f1fa; font-size:12px; }.meet-settings-intro>span { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; color:#fff; background:#7e58b5; }.meet-settings>.meet-button { width:100%; }
+
+.dark .meet-live-room { background:radial-gradient(circle at 8% 2%,#32284a 0,transparent 28%),#17131f; color:#f8f5ff; }
+.dark .meet-live-room .meet-wordmark { color:#d9c3ff; }.dark .meet-live-room .meet-back { color:#e6daf8; }
+.dark .meet-live-room .meet-camera-preview { background:linear-gradient(145deg,#302944,#222035); color:#e7dbf7; box-shadow:none; }
+.dark .meet-live-room .meet-join-form { border-color:#ffffff1a; background:#ffffff0d; box-shadow:0 24px 70px #08060c55; }.dark .meet-live-room .meet-join-form h1 { color:#fff; }.dark .meet-live-room .meet-muted,.dark .meet-live-room .meet-eyebrow { color:#c2b5d6; }
+.dark .meet-live-room .meet-control { color:#f3edf9; background:#ffffff12; border-color:#ffffff1c; box-shadow:none; }.dark .meet-live-room .meet-control:hover:not(:disabled) { background:#ffffff19; box-shadow:none; }.dark .meet-live-room .meet-control[aria-pressed=true],.dark .meet-live-room .meet-control[aria-expanded=true] { color:#fff; background:#7c5ab8; border-color:#ad8fe1; }
+.dark .meet-live-room .meet-inline-error,.dark .meet-live-room .meet-call-error { border-color:#ff9eb4; background:#512438; color:#ffdbe4; }
+.dark .meet-live-room .meet-device-fields legend { color:#f1e8fb; }.dark .meet-live-room .meet-device-card { border-color:#ffffff1c; color:#f7f2fc; background:#2b2439; }.dark .meet-live-room .meet-device-card:focus-within { border-color:#9676c2; background:#302842; box-shadow:0 0 0 3px #9676c21c; }.dark .meet-live-room .meet-device-icon,.dark .meet-live-room .meet-settings-icon,.dark .meet-live-room .meet-device-empty>span { color:#d9c1fa; background:#47375c; }.dark .meet-live-room .meet-device-label { color:#b9aaca; }.dark .meet-live-room .meet-device-select select { color:#f8f5ff; }.dark .meet-live-room .meet-device-select svg { color:#baa7cd; }.dark .meet-live-room .meet-device-empty { border-color:#ffffff24; color:#b9aaca; background:#211b2b; }
+.dark .meet-live-room .meet-mic-test { color:#b7a9c8; }.dark .meet-live-room .meet-mic-test i { background:#6d5a80; }.dark .meet-live-room .meet-mic-test-active i { background:#a98bf3; }
+.dark .meet-live-room .meet-call-header p { color:#bfb1d0; }.dark .meet-live-room .meet-call-notice,.dark .meet-live-room .meet-observer-note { border-color:#9e80ca55; color:#dfd2f2; background:#352b48; }
+.dark .meet-live-room .meet-video-tile { background:linear-gradient(145deg,#342c45,#252031); border-color:#ffffff0a; color:#fff; box-shadow:none; }.dark .meet-live-room .meet-video-tile .meet-person-circle { color:#eadfff; background:#8364aa55; }.dark .meet-live-room .meet-video-tile .meet-tile-name,.dark .meet-live-room .meet-video-tile .meet-tile-mic,.dark .meet-live-room .meet-video-tile .meet-raised-hand { color:#fff; }.dark .meet-live-room .meet-video-tile .meet-tile-name small { color:#cabbdc; }
+.dark .meet-live-room .meet-screen-stage { background:#0c0a10; border-color:#ffffff1f; box-shadow:none; }.dark .meet-live-room .meet-waiting { border-color:#ffffff28; color:#cabbdc; background:transparent; }
+.dark .meet-live-room .meet-side-panel { border-color:#ffffff1a; color:#f6f1fc; background:#282132; box-shadow:0 20px 60px #09060e55; }.dark .meet-live-room .meet-side-panel .meet-chat-hint { color:#ad9ebe; }.dark .meet-live-room .meet-side-panel .meet-message { color:#eaddf4; background:#382c4a; }.dark .meet-live-room .meet-side-panel .meet-message-self { background:#4b3867; }.dark .meet-live-room .meet-side-panel .meet-chat-form input { color:#fff; background:#1d1825; border-color:#ffffff20; }
+.dark .meet-live-room .meet-participant-row { border-color:#ffffff12; }.dark .meet-live-room .meet-participant-avatar { color:#fff; background:#604b78; }.dark .meet-live-room .meet-participant-row small { color:#b9aaca; }.dark .meet-live-room .meet-moderation button { background:#ffffff12; color:#ded1ea; }.dark .meet-live-room .meet-moderation .meet-kick { color:#ffc2d0; background:#652f40; }
+.dark .meet-live-room .meet-controls { background:linear-gradient(transparent,#17131f 28%); }.dark .meet-live-room .meet-controls .meet-leave { color:#ffc0cf; background:#5b2738; border-color:#ffffff1c; }.dark .meet-live-room .meet-controls .meet-end { color:#fff; background:#c83d5e; border-color:#db5d79; }
+.dark .meet-settings { border-color:#ffffff26; color:#fff; background:#282132; box-shadow:0 30px 90px #0008; }.dark .meet-settings-copy p { color:#b9aaca; }.dark .meet-settings-intro { color:#c9bad9; background:#352b48; }
+.meet-finished { min-height:100dvh; display:grid; place-items:center; padding:20px; background:linear-gradient(145deg,#f5ecff,#fff6f9); }.meet-finished-card { width:min(520px,100%); border:1px solid #eadff3; border-radius:32px; padding:clamp(28px,6vw,58px); text-align:center; color:#604087; background:#ffffffd9; box-shadow:0 25px 70px #7652a522; }.meet-finished-heart { display:block; font-size:45px; }.meet-finished-card h1 { margin-top:12px; font-size:clamp(28px,5vw,40px); font-weight:900; }.meet-finished-card>p { margin:8px 0 22px; color:#8f78a9; }.meet-finished-summary { display:flex; flex-direction:column; gap:6px; margin:0 0 24px; border-radius:18px; padding:16px; background:#f5effb; font-size:13px; }
+
+@media (max-width:900px) {
+  .meet-call-layout.meet-panel-open { grid-template-columns:minmax(0,1fr); }
+  .meet-side-panel { position:fixed; z-index:10; inset:86px 12px calc(92px + env(safe-area-inset-bottom)); max-height:none; }
+  .meet-video-grid { min-height:calc(100dvh - 205px); }
+}
+@media (max-width:700px) {
+  .meet-live-room { padding:10px 10px max(10px,env(safe-area-inset-bottom)); }
+  .meet-call-header { min-height:60px; }.meet-call-header .meet-wordmark { font-size:14px; }.meet-call-header h1 { max-width:60vw; font-size:15px; }
+  .meet-live-room .meet-prejoin { min-height:auto; }.meet-live-room .meet-camera-preview { min-height:260px; }
+  .meet-device-fields { grid-template-columns:1fr; }
+  .meet-video-grid,.meet-video-grid.meet-grid-2,.meet-video-grid.meet-grid-3,.meet-video-grid.meet-grid-4 { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:minmax(145px,1fr); min-height:calc(100dvh - 210px); }
+  .meet-video-grid.meet-grid-1 { grid-template-columns:1fr; }.meet-video-grid.meet-grid-3 .meet-video-tile:first-child { grid-column:1/-1; }
+  .meet-video-grid.meet-grid-5 .meet-video-tile { grid-column:span 1; }.meet-video-grid.meet-grid-5 .meet-video-tile:first-child { grid-column:1/-1; }
+  .meet-video-tile { min-height:145px; border-radius:17px; }.meet-video-tile .meet-person-circle { width:55px; height:55px; font-size:20px; }
+  .meet-screen-stage { min-height:calc(100dvh - 365px); }.meet-video-strip { grid-template-columns:repeat(5,130px); }
+  .meet-live-room .meet-controls { display:flex; flex-wrap:nowrap; justify-content:flex-start; gap:7px; margin:10px -10px -10px; padding:14px 10px max(12px,env(safe-area-inset-bottom)); overflow-x:auto; }.meet-live-room .meet-controls .meet-control { flex:0 0 64px; min-width:64px; min-height:58px; }
+  .meet-side-panel { inset:70px 8px calc(90px + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion:reduce) { .meet-section button,.meet-room button { transition:none; } }
+@media (max-width:700px) {
+  .meet-controls { position:sticky; bottom:-16px; z-index:4; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); margin:16px -16px -16px; padding:12px 10px max(12px,env(safe-area-inset-bottom)); background:#faf6ff; border-top:1px solid var(--meet-line); }
+  .meet-controls .meet-control { min-width:0; padding:8px 3px; font-size:9px; }
+  .meet-controls .meet-control span { line-height:1.15; }
+  .meet-chat { position:fixed; z-index:3; left:12px; right:12px; top:130px; bottom:100px; min-height:0; max-height:none; background:#fffbff; box-shadow:0 12px 45px #4b28654d; }
+  .dark .meet-controls,.dark .meet-chat { background:#281e3e; }
+}

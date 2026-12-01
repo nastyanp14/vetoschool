@@ -1,0 +1,37 @@
+.admin-conferences .conf-stat {
+  min-height: 88px;
+  padding: 15px 20px;
+  border-color: var(--meet-line);
+}
+
+.admin-conferences .conf-stat strong {
+  font: 700 28px/1.1 'Fredoka', 'Nunito', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-conferences .conf-stat-icon { color: #8253b2; }
+.dark .admin-conferences .conf-stat-icon { color: #dbc2fa; background: #483068; }
+
+.admin-conferences .meet-teacher-toolbar { flex-wrap: wrap; }
+.admin-conferences .meet-tabs-scroll { flex: 1 1 640px; }
+.admin-conferences .meet-tab { padding-inline: 16px; }
+.admin-conferences .conf-search { flex: 1 1 220px; border-radius: 999px; }
+.admin-conferences .conf-search input { min-height: 46px; }
+.admin-conferences .meet-teacher-create { min-height: 46px; padding: 11px 19px; font-size: 14px; }
+.admin-conferences .meet-banner-copy { width: min(48%, 490px); }
+.admin-conferences .meet-banner-subtitle { max-width: 395px; font-size: clamp(14px, 1.45vw, 19px); }
+.admin-conferences .meet-lesson-icon { width: 60px; height: 60px; border-radius: 20px; }
+.admin-conferences .meet-lesson-icon img { width: 46px; height: 46px; }
+.admin-conferences .meet-card { padding: 19px 22px; }
+.admin-conferences .meet-meta { margin-top: 8px; font-size: 13px; }
+.admin-conferences .meet-meta .meet-initial { width: 23px; height: 23px; }
+
+@media (max-width: 700px) {
+  .admin-conferences .meet-card { padding: 16px; }
+  .admin-conferences .conf-stat { min-height: 76px; padding: 10px; }
+  .admin-conferences .conf-stat strong { font-size: 24px; }
+  .admin-conferences .conf-search { flex-basis: 100%; }
+  .admin-conferences .meet-banner-copy { width: auto; }
+  .admin-conferences .meet-teacher-create { width: auto; }
+  .admin-conferences .meet-tab { padding-inline: 12px; }
+}

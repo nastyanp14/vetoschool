@@ -228,33 +228,6 @@ export async function listLiveEvents(sessionId: string): Promise<LiveEvent[]> {
   });
 }
 
-export async function listLatestTeacherHint(sessionId: string): Promise<LiveEvent | null> {
-  const { data, error } = await (supabase as any)
-    .from('lesson_live_events')
-    .select(LIVE_EVENT_COLUMNS)
-    .eq('session_id', sessionId)
-    .eq('actor_role', 'teacher')
-    .eq('event_type', 'teacher_hint')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-  return (data as LiveEvent | null) || null;
-}
-
-export async function sendTeacherHint(session: LiveSession, message: string) {
-  const { data } = await supabase.auth.getUser();
-  await recordLiveEvent({
-    sessionId: session.id,
-    lessonId: session.lesson_id,
-    studentId: session.student_id,
-    actorUserId: data.user?.id ?? null,
-    actorRole: 'teacher',
-    eventType: 'teacher_hint',
-    payload: { message },
-  });
-}
-
 export function subscribeLiveSessionEvents(sessionId: string, onEvent: (event: LiveEvent) => void) {
   const channel = supabase
     .channel(`live-events-${sessionId}`)

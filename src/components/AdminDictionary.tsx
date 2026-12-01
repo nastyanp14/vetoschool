@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, Image, Loader2, RefreshCw, Trash2, Upload, Users, Volume2, Wand2, X } from 'lucide-react';
-import { Lang, t } from '../lib/i18n';
-import { addDictWords, deleteDictWord, DictWord, loadDictionary } from '../lib/dictionary';
+import '@/components/admin/AdminTrashButton.css';
+import { useEffect, useId, useState } from 'react';
+import { Check, Image, Loader2, Plus, Search, Trash2, Upload, Volume2, VolumeX, X } from 'lucide-react';
+import { type Lang, t } from '../lib/i18n';
+import { addDictWords, deleteDictWord, type DictWord, loadDictionary } from '../lib/dictionary';
 import { signedUrlFor, uploadWorkbookAsset } from '../lib/workbooks';
 import type { User } from '../lib/auth';
-import { DEFAULT_ELEVENLABS_MODEL_ID, DEFAULT_ELEVENLABS_VOICE_ID, generateDictionaryWordAudio, deleteDictionaryWordAudio } from '../lib/cardAudio';
+import { deleteDictionaryWordAudio } from '../lib/cardAudio';
 import { WorkbookAssetImage } from './WorkbookAssetImage';
+import './AdminDictionary.css';
 
 const labels = {
   ru: {
@@ -26,10 +27,7 @@ const labels = {
     removeImage: 'Убрать фото',
     imageUploadError: 'Не удалось загрузить фото',
     saved: 'Слово добавлено',
-    generateAudio: 'Сгенерировать',
-    regenerateAudio: 'Перегенерировать',
     deleteGeneratedAudio: 'Удалить аудио',
-    generated: 'Аудио сгенерировано',
     selectedCount: (count: number) => `${count} ученик(а)`,
   },
   en: {
@@ -49,10 +47,7 @@ const labels = {
     removeImage: 'Remove photo',
     imageUploadError: 'Could not upload photo',
     saved: 'Word added',
-    generateAudio: 'Generate',
-    regenerateAudio: 'Regenerate',
     deleteGeneratedAudio: 'Delete audio',
-    generated: 'Audio generated',
     selectedCount: (count: number) => `${count} student(s)`,
   },
   ua: {
@@ -72,32 +67,15 @@ const labels = {
     removeImage: 'Прибрати фото',
     imageUploadError: 'Не вдалося завантажити фото',
     saved: 'Слово додано',
-    generateAudio: 'Згенерувати',
-    regenerateAudio: 'Перегенерувати',
     deleteGeneratedAudio: 'Видалити аудіо',
-    generated: 'Аудіо згенеровано',
     selectedCount: (count: number) => `${count} учень/учні`,
   },
 } as const;
 
-async function playStoredAudio(path?: string | null) {
-  if (!path) return;
-  const url = await signedUrlFor(path);
-  if (url) await new Audio(url).play();
-}
-
-function DictionaryWordThumb({ word }: { word: DictWord }) {
-  return (
-    <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-purple-50 text-2xl dark:bg-white/10">
-      {word.imageUrl
-        ? <WorkbookAssetImage path={word.imageUrl} className="h-full w-full object-contain p-1" surface="AdminDictionary.DictionaryWordThumb" fallback={word.emoji} />
-        : word.emoji}
-    </span>
-  );
-}
-
 export default function AdminDictionary({ userId, lang, users = [] }: { userId: string; lang: Lang; users?: User[] }) {
-  const copy = labels[lang] || labels.ru;
+  const copy = labels[lang];
+  const text = (ru: string, ua: string, en: string) => lang === 'en' ? en : lang === 'ua' ? ua : ru;
+  const prefix = useId();
   const [words, setWords] = useState<DictWord[]>([]);
   const [lesson, setLesson] = useState('');
   const [category, setCategory] = useState('');
@@ -109,241 +87,81 @@ export default function AdminDictionary({ userId, lang, users = [] }: { userId: 
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([userId]);
+  const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [audioBusyId, setAudioBusyId] = useState<string | null>(null);
-
-  const studentOptions = users.length > 0 ? users.filter(user => user.role !== 'admin') : [];
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const studentOptions = users.filter(user => user.role === 'student');
+  const visibleStudents = studentOptions.filter(student => `${student.name} ${student.email}`.toLowerCase().includes(query.trim().toLowerCase()));
   const refresh = () => loadDictionary(userId).then(setWords);
-
-  useEffect(() => { refresh(); }, [userId]);
-  useEffect(() => { setSelectedIds([userId]); }, [userId]);
-
-  const toggleStudent = (id: string) => {
-    setSelectedIds(current => current.includes(id)
-      ? current.filter(item => item !== id)
-      : [...current, id]);
-  };
-
-  const handleAudioUpload = async (file?: File) => {
+  useEffect(() => {
+    let active = true;
+    loadDictionary(userId).then(data => { if (active) setWords(data); });
+    setSelectedIds([userId]);
+    return () => { active = false; };
+  }, [userId]);
+  const toggleStudent = (id: string) => setSelectedIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+  const upload = async (file: File | undefined, kind: 'audio' | 'image') => {
     if (!file) return;
-    setUploadingAudio(true);
-    const path = await uploadWorkbookAsset(file);
-    setUploadingAudio(false);
-    if (!path) return;
-    setAudioUrl(path);
-  };
-
-  const handleImageUpload = async (file?: File) => {
-    if (!file) return;
-    setUploadingImage(true);
-    const path = await uploadWorkbookAsset(file);
-    setUploadingImage(false);
-    if (!path) return;
-    setImageUrl(path);
-  };
-
-  const handleAdd = async () => {
-    if (!word.trim() || !translation.trim() || selectedIds.length === 0) return;
-    setSaving(true);
-    await addDictWords(selectedIds, {
-      lesson: lesson.trim(),
-      category: category.trim(),
-      word: word.trim(),
-      translation: translation.trim(),
-      emoji: emoji.trim() || '✨',
-      audioUrl,
-      imageUrl,
-    });
-    setWord('');
-    setTranslation('');
-    setEmoji('✨');
-    setAudioUrl(null);
-    setImageUrl(null);
-    setSaving(false);
-    refresh();
-  };
-
-  const handleDelete = async (id: string) => {
-    if (confirmDel !== id) {
-      setConfirmDel(id);
-      setTimeout(() => setConfirmDel(c => c === id ? null : c), 3000);
-      return;
-    }
-    await deleteDictWord(id);
-    setConfirmDel(null);
-    refresh();
-  };
-  const handleGenerateAudio = async (item: DictWord) => {
-    setAudioBusyId(item.id);
+    const setBusy = kind === 'audio' ? setUploadingAudio : setUploadingImage;
+    setBusy(true); setError('');
     try {
-      await generateDictionaryWordAudio({
-        dictionary_word_id: item.id,
-        text: item.word,
-        voice_id: DEFAULT_ELEVENLABS_VOICE_ID,
-        model_id: DEFAULT_ELEVENLABS_MODEL_ID,
-      });
-      await refresh();
-    } finally {
-      setAudioBusyId(null);
-    }
+      const path = await uploadWorkbookAsset(file);
+      if (!path) throw new Error('upload_failed');
+      (kind === 'audio' ? setAudioUrl : setImageUrl)(path);
+    } catch { setError(kind === 'audio' ? copy.uploadError : copy.imageUploadError); }
+    finally { setBusy(false); }
   };
-
-  const handleDeleteGeneratedAudio = async (id: string) => {
-    setAudioBusyId(id);
+  const play = async (path: string) => {
+    try { const url = await signedUrlFor(path); if (url) await new Audio(url).play(); }
+    catch { setError(text('Не удалось воспроизвести аудио.', 'Не вдалося відтворити аудіо.', 'Could not play audio.')); }
+  };
+  const add = async () => {
+    if (saving || uploadingAudio || uploadingImage || !word.trim() || !translation.trim() || !selectedIds.length) return;
+    setSaving(true); setError(''); setMessage('');
     try {
-      await deleteDictionaryWordAudio(id);
+      const added = await addDictWords(selectedIds, { lesson: lesson.trim(), category: category.trim(), word: word.trim(), translation: translation.trim(), emoji: emoji.trim() || '✨', audioUrl, imageUrl });
+      const failed = selectedIds.filter(id => !added.some(item => item.userId === id));
       await refresh();
-    } finally {
-      setAudioBusyId(null);
-    }
+      if (failed.length) {
+        setSelectedIds(failed);
+        setError(text('Слово не сохранилось для части учеников. Выбраны только они — попробуйте ещё раз.', 'Слово не збереглося для частини учнів. Обрані лише вони — спробуйте ще раз.', 'Some students did not receive the word. Only those students remain selected; please try again.'));
+        return;
+      }
+      setWord(''); setTranslation(''); setEmoji('✨'); setAudioUrl(null); setImageUrl(null); setMessage(copy.saved);
+    } catch { setError(text('Не удалось добавить слово.', 'Не вдалося додати слово.', 'Could not add the word.')); }
+    finally { setSaving(false); }
   };
-
-  return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-pink-100 bg-gradient-to-br from-pink-50 to-purple-50 p-4 dark:border-purple-700 dark:from-[#241331] dark:to-[#1b1028]">
-        <h4 className="mb-3 font-display text-xl font-bold text-purple-700 dark:text-purple-100">{t(lang, 'dict_add_title')}</h4>
-        <div className="mb-3 grid grid-cols-2 gap-3">
-          <div>
-            <label className="mb-1 block font-body text-xs font-600 text-purple-500 dark:text-purple-200">{t(lang, 'dict_lesson_field')}</label>
-            <input value={lesson} onChange={e => setLesson(e.target.value)} placeholder="Lesson 1" className="input-magic py-2 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block font-body text-xs font-600 text-purple-500 dark:text-purple-200">{t(lang, 'dict_category_field')}</label>
-            <input value={category} onChange={e => setCategory(e.target.value)} placeholder="Animals" className="input-magic py-2 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block font-body text-xs font-600 text-purple-500 dark:text-purple-200">{t(lang, 'dict_word_field')}</label>
-            <input value={word} onChange={e => setWord(e.target.value)} placeholder="Cow" className="input-magic py-2 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block font-body text-xs font-600 text-purple-500 dark:text-purple-200">{t(lang, 'dict_translation_field')}</label>
-            <input value={translation} onChange={e => setTranslation(e.target.value)} placeholder="Корова" className="input-magic py-2 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block font-body text-xs font-600 text-purple-500 dark:text-purple-200">{t(lang, 'dict_emoji_field')}</label>
-            <input value={emoji} onChange={e => setEmoji(e.target.value)} maxLength={8} className="input-magic py-2 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block font-body text-xs font-600 text-purple-500 dark:text-purple-200">{copy.audio}</label>
-            <div className="flex gap-2">
-              <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-purple-100 bg-white px-3 py-2 font-body text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100">
-                <Upload className={`h-4 w-4 ${uploadingAudio ? 'animate-bounce' : ''}`} />
-                {uploadingAudio ? '...' : audioUrl ? copy.replaceAudio : copy.uploadAudio}
-                <input type="file" accept="audio/*" className="hidden" onChange={e => handleAudioUpload(e.target.files?.[0])} />
-              </label>
-              {audioUrl && (
-                <>
-                  <button type="button" onClick={() => playStoredAudio(audioUrl)} className="rounded-2xl bg-purple-100 p-2 text-purple-600 transition hover:bg-purple-200 dark:bg-purple-900 dark:text-purple-100" title={copy.audioReady}>
-                    <Volume2 className="h-4 w-4" />
-                  </button>
-                  <button type="button" onClick={() => setAudioUrl(null)} className="rounded-2xl bg-red-50 p-2 text-red-500 transition hover:bg-red-100" title={copy.removeAudio}>
-                    <X className="h-4 w-4" />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-          <div className="col-span-2">
-            <label className="mb-1 block font-body text-xs font-600 text-purple-500 dark:text-purple-200">{copy.image}</label>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-purple-100 bg-white px-3 py-2 font-body text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100">
-                {uploadingImage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Image className="h-4 w-4" />}
-                {uploadingImage ? '...' : imageUrl ? copy.replaceImage : copy.uploadImage}
-                <input type="file" accept="image/*" className="hidden" onChange={e => handleImageUpload(e.target.files?.[0])} />
-              </label>
-              {imageUrl && (
-                <>
-                  <span className="rounded-2xl bg-emerald-50 px-3 py-2 font-body text-xs font-black text-emerald-500 dark:bg-emerald-500/10 dark:text-emerald-100">{copy.imageReady}</span>
-                  <button type="button" onClick={() => setImageUrl(null)} className="rounded-2xl bg-red-50 px-3 py-2 font-body text-xs font-black text-red-500 transition hover:bg-red-100" title={copy.removeImage}>
-                    <X className="h-4 w-4" />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {studentOptions.length > 1 && (
-          <div className="mb-3 rounded-2xl border border-purple-100 bg-white/70 p-3 dark:border-purple-700 dark:bg-white/5">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-2 font-body text-xs font-black uppercase tracking-wider text-purple-500 dark:text-purple-200">
-                <Users className="h-4 w-4" /> {copy.students}
-              </div>
-              <span className="rounded-full bg-pink-100 px-3 py-1 text-[11px] font-black text-pink-500 dark:bg-pink-500/15 dark:text-pink-100">{copy.selectedCount(selectedIds.length)}</span>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {studentOptions.map(student => {
-                const checked = selectedIds.includes(student.id);
-                return (
-                  <button key={student.id} type="button" onClick={() => toggleStudent(student.id)}
-                    className={`flex min-w-0 items-center gap-2 rounded-2xl border px-3 py-2 text-left transition ${checked ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-100' : 'border-purple-100 bg-white text-purple-500 hover:bg-pink-50 dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100'}`}>
-                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-lg border ${checked ? 'border-emerald-300 bg-emerald-400 text-white' : 'border-purple-200 bg-white dark:bg-white/10'}`}>
-                      {checked && <CheckCircle2 className="h-3.5 w-3.5" />}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate font-body text-sm font-bold">{student.name}</span>
-                      <span className="block truncate font-body text-[11px] opacity-70">{student.email}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <button onClick={handleAdd} disabled={saving || !word.trim() || !translation.trim() || selectedIds.length === 0}
-          className="btn-magic w-full py-3 font-display text-sm font-bold text-white disabled:opacity-50">
-          {saving ? '...' : t(lang, 'dict_add_btn')}
-        </button>
+  const removeWord = async (id: string) => {
+    if (confirmDel !== id) { setConfirmDel(id); setTimeout(() => setConfirmDel(current => current === id ? null : current), 3000); return; }
+    await deleteDictWord(id); setConfirmDel(null); await refresh();
+  };
+  const removeAudio = async (id: string) => {
+    setAudioBusyId(id); setError('');
+    try { await deleteDictionaryWordAudio(id); await refresh(); }
+    catch { setError(text('Не удалось удалить аудио.', 'Не вдалося видалити аудіо.', 'Could not remove audio.')); }
+    finally { setAudioBusyId(null); }
+  };
+  return <div className="admin-dictionary">
+    <form className="admin-dictionary__form" onSubmit={event => { event.preventDefault(); void add(); }}>
+      <h3><Plus size={18} aria-hidden="true" />{t(lang, 'dict_add_title').replace(/^➕\s*/, '')}</h3>
+      <div className="admin-dictionary__fields">
+        {[
+          { key: 'lesson', label: t(lang, 'dict_lesson_field'), value: lesson, change: setLesson, placeholder: 'Lesson 1' },
+          { key: 'category', label: t(lang, 'dict_category_field'), value: category, change: setCategory, placeholder: 'Animals' },
+          { key: 'word', label: t(lang, 'dict_word_field'), value: word, change: setWord, placeholder: 'Cow', required: true },
+          { key: 'translation', label: t(lang, 'dict_translation_field'), value: translation, change: setTranslation, placeholder: lang === 'en' ? 'Translation' : lang === 'ua' ? 'Корова' : 'Корова', required: true },
+          { key: 'emoji', label: t(lang, 'dict_emoji_field'), value: emoji, change: setEmoji, placeholder: '✨' },
+        ].map(field => <div className="admin-dictionary__field" key={field.key}><label htmlFor={`${prefix}-${field.key}`}>{field.label}</label><input id={`${prefix}-${field.key}`} value={field.value} onChange={event => field.change(event.target.value)} placeholder={field.placeholder} required={field.required} maxLength={field.key === 'emoji' ? 8 : undefined} disabled={saving} /></div>)}
+        <div className="admin-dictionary__field"><span>{copy.audio}</span><div className="admin-dictionary__upload-row"><label className="admin-dictionary__upload"><Upload size={16} aria-hidden="true" />{uploadingAudio ? '…' : audioUrl ? copy.replaceAudio : copy.uploadAudio}<input type="file" accept="audio/*" disabled={saving || uploadingAudio} onChange={event => { void upload(event.target.files?.[0], 'audio'); event.target.value = ''; }} /></label>{audioUrl && <><button type="button" className="admin-dictionary__icon-button" onClick={() => void play(audioUrl)} aria-label={copy.audioReady}><Volume2 size={16} /></button><button type="button" className="admin-dictionary__icon-button" disabled={saving} onClick={() => setAudioUrl(null)} aria-label={copy.removeAudio}><X size={16} /></button></>}</div></div>
+        <div className="admin-dictionary__field admin-dictionary__field--wide"><span>{copy.image}</span><div className="admin-dictionary__upload-row"><label className="admin-dictionary__upload">{uploadingImage ? <Loader2 size={16} className="animate-spin" /> : <Image size={16} />}{uploadingImage ? '…' : imageUrl ? copy.replaceImage : copy.uploadImage}<input type="file" accept="image/*" disabled={saving || uploadingImage} onChange={event => { void upload(event.target.files?.[0], 'image'); event.target.value = ''; }} /></label>{imageUrl && <><span className="admin-dictionary__attached">{copy.imageReady}</span><button type="button" className="admin-dictionary__icon-button" disabled={saving} onClick={() => setImageUrl(null)} aria-label={copy.removeImage}><X size={16} /></button></>}</div></div>
       </div>
-
-      {words.length === 0 ? (
-        <p className="py-6 text-center font-body text-sm text-purple-400">{t(lang, 'dict_empty')}</p>
-      ) : (
-        <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-          <AnimatePresence>
-            {words.map(w => (
-              <motion.div key={w.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }}
-                className="flex items-center gap-3 rounded-2xl border border-purple-50 bg-white/70 p-3 dark:border-purple-700 dark:bg-[#241331]">
-                <DictionaryWordThumb word={w} />
-                <div className="min-w-0 flex-1">
-                  <div className="font-display text-sm font-bold text-purple-700 dark:text-purple-100">{w.word} <span className="font-body font-600 text-purple-400">— {w.translation}</span></div>
-                  <div className="flex flex-wrap gap-x-3 font-body text-xs text-purple-400 dark:text-purple-200">
-                    {w.lesson && <span>📚 {w.lesson}</span>}
-                    {w.category && <span>🏷️ {w.category}</span>}
-                    {w.imageUrl && <span>🖼️ photo</span>}
-                    {w.audioUrl && <span>🔊 audio</span>}
-                  </div>
-                </div>
-                {w.audioUrl && (
-                  <button onClick={() => playStoredAudio(w.audioUrl)} className="rounded-xl bg-purple-50 p-2 text-purple-500 transition hover:bg-purple-100 dark:bg-purple-900 dark:text-purple-100">
-                    <Volume2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                <button onClick={() => handleGenerateAudio(w)} disabled={audioBusyId === w.id}
-                  className="inline-flex items-center gap-1 rounded-xl bg-pink-50 px-2.5 py-1.5 font-body text-xs font-700 text-pink-600 transition hover:bg-pink-100 disabled:opacity-60">
-                  {audioBusyId === w.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : w.audioUrl ? <RefreshCw className="h-3.5 w-3.5" /> : <Wand2 className="h-3.5 w-3.5" />}
-                  {w.audioUrl ? copy.regenerateAudio : copy.generateAudio}
-                </button>
-                {w.audioUrl && (
-                  <button onClick={() => handleDeleteGeneratedAudio(w.id)} disabled={audioBusyId === w.id}
-                    className="rounded-xl border border-red-100 bg-white px-2.5 py-1.5 font-body text-xs font-700 text-red-400 hover:bg-red-50 disabled:opacity-60">
-                    {copy.deleteGeneratedAudio}
-                  </button>
-                )}
-                <button onClick={() => handleDelete(w.id)}
-                  className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 font-body text-xs font-600 transition-all ${
-                    confirmDel === w.id ? 'bg-red-500 text-white shadow' : 'border border-red-100 bg-red-50 text-red-500 hover:bg-red-100'
-                  }`}>
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {confirmDel === w.id && <span>{lang === 'en' ? 'Sure?' : lang === 'ua' ? 'Впевнені?' : 'Уверены?'}</span>}
-                </button>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </div>
-      )}
-    </div>
-  );
+      {studentOptions.length > 1 && <fieldset className="admin-dictionary__recipients"><legend>{copy.students}</legend><div className="admin-dictionary__recipient-top"><label className="admin-dictionary__search"><Search size={16} aria-hidden="true" /><input type="search" aria-label={text('Поиск ученика', 'Пошук учня', 'Search students')} placeholder={text('Имя или email', 'Ім’я або email', 'Name or email')} value={query} onChange={event => setQuery(event.target.value)} /></label><span>{copy.selectedCount(selectedIds.length)}</span></div><div className="admin-dictionary__student-list">{visibleStudents.map(student => <button key={student.id} type="button" aria-pressed={selectedIds.includes(student.id)} disabled={saving} onClick={() => toggleStudent(student.id)}><span className="admin-dictionary__checkbox">{selectedIds.includes(student.id) && <Check size={16} aria-hidden="true" />}</span><span><strong>{student.name}</strong><small>{student.email}</small></span></button>)}{visibleStudents.length === 0 && <p className="admin-dictionary__empty">{text('Ученики не найдены', 'Учнів не знайдено', 'No students found')}</p>}</div></fieldset>}
+      <button type="submit" disabled={saving || uploadingAudio || uploadingImage || !word.trim() || !translation.trim() || selectedIds.length === 0} className="admin-dictionary__add">{saving ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}{t(lang, 'dict_add_btn').replace(/^✨\s*/, '')}</button>
+    </form>
+    <div aria-live="polite">{error && <p className="admin-dictionary__error" role="alert">{error}</p>}{message && <p className="admin-dictionary__success" role="status">{message}</p>}</div>
+    {words.length === 0 ? <p className="admin-dictionary__empty">{t(lang, 'dict_empty')}</p> : <div className="admin-dictionary__words">{words.map(item => <article key={item.id} className="admin-dictionary__word"><span className="admin-dictionary__thumb">{item.imageUrl ? <WorkbookAssetImage path={item.imageUrl} className="h-full w-full object-contain p-1" surface="AdminDictionary.Word" fallback={item.emoji} /> : item.emoji}</span><div className="admin-dictionary__word-text"><h4>{item.word}<span> — {item.translation}</span></h4><p>{[item.lesson, item.category].filter(Boolean).join(' · ')}</p></div><div className="admin-dictionary__word-actions">{item.audioUrl && <><button type="button" className="admin-dictionary__icon-button" onClick={() => void play(item.audioUrl!)} aria-label={`${copy.audioReady}: ${item.word}`}><Volume2 size={16} /></button><button type="button" className="admin-dictionary__remove-audio" disabled={audioBusyId === item.id} onClick={() => void removeAudio(item.id)}>{audioBusyId === item.id ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}{copy.deleteGeneratedAudio}</button></>}<button type="button" className="admin-dictionary__icon-button admin-dictionary__delete admin-trash-button" data-confirm={confirmDel === item.id} onClick={() => void removeWord(item.id)} aria-label={`${text('Удалить слово', 'Видалити слово', 'Delete word')}: ${item.word}`}>{confirmDel === item.id ? text('Уверены?', 'Впевнені?', 'Sure?') : <Trash2 size={16} />}</button></div></article>)}</div>}
+  </div>;
 }

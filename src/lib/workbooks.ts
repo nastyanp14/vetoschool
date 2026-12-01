@@ -1,3 +1,5 @@
+import { cachedPrivateAssetUrl } from './privateAssetCache';
+import { optimizeImageForUpload } from './imageOptimizer';
 import { supabase } from '@/integrations/supabase/client';
 import { WORKBOOK_ASSETS_BUCKET, MechanicType, LessonKind, canReward, calculateInteractiveScore } from './mechanics';
 import { awardStars } from './stars';
@@ -16,6 +18,7 @@ export interface Unit {
   workbook_id: string;
   title: string;
   emoji?: string | null;
+  image_path?: string | null;
   unit_number: number;
   order?: number;
 }
@@ -29,7 +32,7 @@ export interface InteractiveTask {
 
 const WORKBOOK_COLUMNS = 'id,title,description,is_global,created_at';
 const WORKBOOK_ASSIGNMENT_COLUMNS = 'id,workbook_id,assignee_type,user_id,group_id';
-const UNIT_COLUMNS = 'id,workbook_id,title,unit_number,created_at,updated_at';
+const UNIT_COLUMNS = 'id,workbook_id,title,emoji,image_path,unit_number,created_at,updated_at';
 const LESSON_COLUMNS = 'id,unit_id,title,lesson_number,order,type,stars_reward,created_at,updated_at';
 const TASK_COLUMNS = 'id,lesson_id,mechanic_type,order,payload_json,created_at,updated_at';
 
@@ -188,7 +191,7 @@ export async function listUnitsForWorkbooks(workbookIds: string[]): Promise<Unit
   if (error) throw error;
   return ((data as any[]) || []).map(unit => ({ ...unit, unit_number: unit.unit_number ?? 1, order: unit.order ?? unit.unit_number ?? 1 }));
 }
-export async function createUnit(workbookId: string, title: string, emoji = '🏝️'): Promise<Unit | null> {
+export async function createUnit(workbookId: string, title: string, emoji = '🏝️', imagePath: string | null = null): Promise<Unit | null> {
   const { data: existing, error: existingError } = await supabase
     .from('units')
     .select('unit_number')
@@ -200,21 +203,19 @@ export async function createUnit(workbookId: string, title: string, emoji = '�
   const nextNumber = ((existing?.[0] as any)?.unit_number ?? 0) + 1;
   const { data, error } = await supabase
     .from('units')
-    .insert({ workbook_id: workbookId, title, unit_number: nextNumber } as any)
+    .insert({ workbook_id: workbookId, title, emoji, image_path: imagePath, unit_number: nextNumber })
     .select(UNIT_COLUMNS)
     .single();
   if (error) throw error;
   invalidateQueryCache(`postgrest:units:${workbookId}`);
   return {
     ...(data as any),
-    emoji,
     unit_number: (data as any).unit_number ?? nextNumber,
     order: (data as any).unit_number ?? nextNumber,
   } as any;
 }
 export async function updateUnit(id: string, patch: Partial<Unit>) {
   const clean: any = { ...patch };
-  delete clean.emoji;
   delete clean.order;
   const { error } = await supabase.from('units').update(clean).eq('id', id);
   if (error) throw error;
@@ -262,8 +263,10 @@ export async function createLesson(unitId: string, title: string, type: LessonKi
 }
 export async function updateLesson(id: string, patch: Partial<Lesson>) {
   const clean: any = { ...patch };
+  if (clean.stars_reward !== undefined) clean.stars_reward = Math.max(0, Math.min(5, Math.round(Number(clean.stars_reward)) || 0));
   if (clean.type && !canReward(clean.type)) clean.stars_reward = 0;
-  await supabase.from('lessons').update(clean).eq('id', id);
+  const { error } = await supabase.from('lessons').update(clean).eq('id', id);
+  if (error) throw error;
   invalidateQueryCache('postgrest:lessons:');
 }
 export async function deleteLesson(id: string) {
@@ -275,9 +278,11 @@ export async function deleteLesson(id: string) {
 export async function listTasks(lessonId: string): Promise<InteractiveTask[]> {
   return cachedQuery(`postgrest:tasks:${lessonId}`, 60_000, async () => {
     const { data, error } = await supabase.from('interactive_tasks').select(TASK_COLUMNS).eq('lesson_id', lessonId).order('order').limit(QUERY_LIMITS.userList);
-    if (!error) return (data as any) || [];
+    // RLS can hide rows from the teacher with a successful but empty response.
+    // Use the existing task RPC in that case as well as on a query error.
+    if (!error && data?.length) return data as InteractiveTask[];
 
-    console.warn('interactive_tasks select failed, trying RPC fallback', error.message);
+    if (error) console.warn('interactive_tasks select failed, trying RPC fallback', error.message);
     const fallback = await (supabase as any).rpc('get_interactive_tasks_for_lesson', {
       _lesson_id: lessonId,
     });
@@ -309,9 +314,12 @@ export async function deleteTask(id: string) {
 
 // ==================== STORAGE ====================
 export async function uploadWorkbookAsset(file: File): Promise<string | null> {
-  const ext = file.name.split('.').pop() || 'bin';
+  const prepared = await optimizeImageForUpload(file);
+  const ext = prepared.name.split('.').pop() || 'bin';
   const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const { error } = await supabase.storage.from(WORKBOOK_ASSETS_BUCKET).upload(path, file, { upsert: false });
+  const { error } = await supabase.storage.from(WORKBOOK_ASSETS_BUCKET).upload(path, prepared, {
+    upsert: false, cacheControl: '3600', ...(prepared.type ? { contentType: prepared.type } : {}),
+  });
   if (error) { console.error(error); return null; }
   return path;
 }
@@ -520,62 +528,64 @@ export async function signedUrlFor(path: string, expiresInSec = 3600): Promise<s
   if (resolved.remoteUrl) return resolved.remoteUrl;
 
   const sessionPresent = await waitForWorkbookAssetSession();
-  workbookAssetDebugLog('signing:start', {
-    input: path,
-    inputKind: resolved.kind,
-    bucket: WORKBOOK_ASSETS_BUCKET,
-    relativePath: resolved.path,
-    sessionPresent,
-    expiresInSec,
-  }, path);
-  const sign = () => supabase.storage.from(WORKBOOK_ASSETS_BUCKET).createSignedUrl(resolved.path, expiresInSec);
-  let { data, error } = await sign();
-  if (data?.signedUrl) {
-    workbookAssetDebugLog('signing:result', {
+  return cachedPrivateAssetUrl(WORKBOOK_ASSETS_BUCKET, resolved.path, expiresInSec, async () => {
+    workbookAssetDebugLog('signing:start', {
+      input: path,
+      inputKind: resolved.kind,
       bucket: WORKBOOK_ASSETS_BUCKET,
       relativePath: resolved.path,
-      success: true,
-      generatedUrl: sanitizeWorkbookAssetUrl(data.signedUrl),
+      sessionPresent,
+      expiresInSec,
     }, path);
-    return data.signedUrl;
-  }
-
-  if (isStorageAuthReadinessError(error) && await waitForWorkbookAssetSession(1500)) {
-    const retry = await sign();
-    data = retry.data;
-    error = retry.error;
+    const sign = () => supabase.storage.from(WORKBOOK_ASSETS_BUCKET).createSignedUrl(resolved.path, expiresInSec);
+    let { data, error } = await sign();
     if (data?.signedUrl) {
       workbookAssetDebugLog('signing:result', {
         bucket: WORKBOOK_ASSETS_BUCKET,
         relativePath: resolved.path,
         success: true,
-        retried: true,
         generatedUrl: sanitizeWorkbookAssetUrl(data.signedUrl),
       }, path);
       return data.signedUrl;
     }
-  }
 
-  if (error) {
-    const err = error as { statusCode?: string | number; status?: string | number; message?: string; name?: string };
-    workbookAssetDebugLog('signing:result', {
-      bucket: WORKBOOK_ASSETS_BUCKET,
-      relativePath: resolved.path,
-      success: false,
-      status: err.statusCode ?? err.status ?? null,
-      name: err.name ?? null,
-      message: err.message ?? 'Storage signing failed',
-    }, path);
-    if (!import.meta.env.DEV) return null;
-    console.warn('Could not sign workbook asset URL', {
-      bucket: WORKBOOK_ASSETS_BUCKET,
-      path: resolved.path,
-      status: err.statusCode ?? err.status ?? null,
-      name: err.name ?? null,
-      message: err.message ?? 'Storage signing failed',
-    });
-  }
-  return null;
+    if (isStorageAuthReadinessError(error) && await waitForWorkbookAssetSession(1500)) {
+      const retry = await sign();
+      data = retry.data;
+      error = retry.error;
+      if (data?.signedUrl) {
+        workbookAssetDebugLog('signing:result', {
+          bucket: WORKBOOK_ASSETS_BUCKET,
+          relativePath: resolved.path,
+          success: true,
+          retried: true,
+          generatedUrl: sanitizeWorkbookAssetUrl(data.signedUrl),
+        }, path);
+        return data.signedUrl;
+      }
+    }
+
+    if (error) {
+      const err = error as { statusCode?: string | number; status?: string | number; message?: string; name?: string };
+      workbookAssetDebugLog('signing:result', {
+        bucket: WORKBOOK_ASSETS_BUCKET,
+        relativePath: resolved.path,
+        success: false,
+        status: err.statusCode ?? err.status ?? null,
+        name: err.name ?? null,
+        message: err.message ?? 'Storage signing failed',
+      }, path);
+      if (!import.meta.env.DEV) return null;
+      console.warn('Could not sign workbook asset URL', {
+        bucket: WORKBOOK_ASSETS_BUCKET,
+        path: resolved.path,
+        status: err.statusCode ?? err.status ?? null,
+        name: err.name ?? null,
+        message: err.message ?? 'Storage signing failed',
+      });
+    }
+    return null;
+  });
 }
 
 // ==================== PROGRESS ====================

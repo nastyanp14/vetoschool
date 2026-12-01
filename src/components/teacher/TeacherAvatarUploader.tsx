@@ -1,8 +1,8 @@
 import { ChangeEvent, useEffect, useMemo, useState } from 'react';
-import { ImagePlus, Trash2, Upload } from 'lucide-react';
+import { ImagePlus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { Lang } from '@/lib/i18n';
 import { clearTeacherAvatar, TeacherRecord, uploadTeacherAvatar, validateTeacherAvatar } from '@/lib/teachers';
-import { teacherDisplayName } from '@/lib/teacherUi';
+import { teacherLocalizedDisplayName } from '@/lib/teacherUi';
 import { TeacherAvatar } from './TeacherAvatar';
 
 const labels = {
@@ -14,6 +14,8 @@ const labels = {
     uploading: 'Загружаем...',
     saved: 'Фотография обновлена',
     removed: 'Фотография удалена',
+    role: 'Учитель Vetoschool',
+    hint: 'JPG, PNG или WebP · до 5 МБ',
   },
   ua: {
     title: 'Фотографія',
@@ -23,6 +25,8 @@ const labels = {
     uploading: 'Завантажуємо...',
     saved: 'Фотографію оновлено',
     removed: 'Фотографію видалено',
+    role: 'Учитель Vetoschool',
+    hint: 'JPG, PNG або WebP · до 5 МБ',
   },
   en: {
     title: 'Photo',
@@ -32,6 +36,8 @@ const labels = {
     uploading: 'Uploading...',
     saved: 'Photo updated',
     removed: 'Photo removed',
+    role: 'Vetoschool teacher',
+    hint: 'JPG, PNG or WebP · up to 5 MB',
   },
 };
 
@@ -45,7 +51,7 @@ export function TeacherAvatarUploader({
   onSaved: (message: string) => Promise<void> | void;
 }) {
   const copy = labels[lang];
-  const name = teacherDisplayName(teacher, lang);
+  const name = teacherLocalizedDisplayName(teacher, lang);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,6 +71,7 @@ export function TeacherAvatarUploader({
 
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
     const next = event.target.files?.[0] || null;
+    event.target.value = '';
     setError('');
     if (!next) return;
     try {
@@ -106,31 +113,30 @@ export function TeacherAvatarUploader({
   };
 
   return (
-    <section className="rounded-3xl border border-purple-100 bg-white/65 p-5 shadow-sm dark-panel-soft">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <TeacherAvatar src={visibleSrc} name={name} size="xl" />
-        <div className="min-w-0 flex-1">
-          <h3 className="font-display text-xl font-black text-purple-700">{copy.title}</h3>
-          {error && <p className="mt-2 font-body text-sm font-700 text-red-500">{error}</p>}
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <label className="btn-outline inline-flex cursor-pointer items-center justify-center gap-2 px-5 py-2.5 text-sm">
-              <ImagePlus className="h-4 w-4" />
-              {copy.choose}
-              <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={handleFile} />
-            </label>
-            <button type="button" disabled={!file || busy} onClick={handleUpload} className="btn-magic inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-60">
-              <Upload className="h-4 w-4" />
-              {busy ? copy.uploading : copy.save}
-            </button>
-            {(teacher.avatarUrl || preview) && (
-              <button type="button" disabled={busy} onClick={handleRemove} className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-pink-200 bg-white/75 px-5 py-2.5 font-display text-sm font-bold text-pink-500 transition hover:bg-pink-50 disabled:opacity-60">
-                <Trash2 className="h-4 w-4" />
-                {copy.remove}
-              </button>
-            )}
-          </div>
-        </div>
+    <section className="teacher-profile__panel teacher-profile__photo" aria-labelledby="teacher-photo-title">
+      <h3 id="teacher-photo-title">{copy.title}</h3>
+      <div className="teacher-profile__avatar"><TeacherAvatar src={visibleSrc} name={name} size="xl" /></div>
+      <p className="teacher-profile__name">{name}</p>
+      <p className="teacher-profile__photo-role">{copy.role}</p>
+      <div className="teacher-profile__photo-actions">
+        <label className="teacher-profile__button teacher-profile__button--outline">
+          <ImagePlus size={18} aria-hidden="true" />
+          {copy.choose}
+          <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={handleFile} />
+        </label>
+        <p className="teacher-profile__photo-hint">{copy.hint}</p>
+        {file && <p className="teacher-profile__filename">{file.name}</p>}
+        <button type="button" disabled={!file || busy} aria-busy={busy} onClick={handleUpload} className="teacher-profile__button teacher-profile__button--primary">
+          {busy ? <RefreshCw size={18} className="teacher-profile__spinner" aria-hidden="true" /> : <Upload size={18} aria-hidden="true" />}
+          {busy ? copy.uploading : copy.save}
+        </button>
+        {(teacher.avatarUrl || preview) && (
+          <button type="button" disabled={busy} onClick={handleRemove} className="teacher-profile__button teacher-profile__button--remove">
+            <Trash2 size={16} aria-hidden="true" />{copy.remove}
+          </button>
+        )}
       </div>
+      {error && <p role="alert" className="teacher-profile__error">{error}</p>}
     </section>
   );
 }

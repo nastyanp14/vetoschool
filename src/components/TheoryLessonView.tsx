@@ -1,5 +1,6 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { BookOpen, Check, ChevronRight, Download, Headphones, Image as ImageIcon, Languages, Lightbulb, Loader2, MessageSquareQuote, Mic, Pause, Play, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-react';
+import { useAssetVisibility } from '../hooks/useAssetVisibility';
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import { BookOpen, Check, ChevronRight, Download, Headphones, Image as ImageIcon, Lightbulb, Loader2, Mic, Pause, Play, RotateCcw, Sparkles, Square, Volume2 } from 'lucide-react';
 import { signedUrlFor } from '../lib/workbooks';
 import type { TheoryBlock, TheoryContent, TheoryExampleItem, TheoryImageBlock, TheoryTextBlock, TheoryVocabularyItem } from '../lib/theory';
 import { toast } from 'sonner';
@@ -165,11 +166,11 @@ type SpeechRecognitionLike = {
 };
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
-function VocabularyVisual({ image, emoji, alt, className = '' }: { image?: string; emoji?: string; alt?: string; className?: string }) {
+function VocabularyVisual({ image, emoji, alt, className = '', shrinkSticker = false, removeWhiteBackground = false }: { image?: string; emoji?: string; alt?: string; className?: string; shrinkSticker?: boolean; removeWhiteBackground?: boolean }) {
   return (
     <div className={`flex items-center justify-center text-6xl transition ${className}`}>
       {image
-        ? <WorkbookAssetImage path={image} alt={alt || ''} className="h-full w-full scale-[1.35] object-contain" surface="TheoryLessonView.VocabularyVisual" fallback={emoji || '✨'} />
+        ? <WorkbookAssetImage path={image} alt={alt || ''} className={`h-full w-full object-contain ${shrinkSticker ? 'scale-95' : ''}`} surface="TheoryLessonView.VocabularyVisual" fallback={emoji || '✨'} removeWhiteBackground={removeWhiteBackground} />
         : emoji || '✨'}
     </div>
   );
@@ -332,8 +333,7 @@ function PremiumAudioPlayer({ url, title, lang }: { url: string; title: string; 
           type="button"
           onClick={togglePlayback}
           aria-label={playing ? copy.pause : copy.play}
-          className={`theory-audio-play relative mx-auto flex h-[4.45rem] w-[4.45rem] shrink-0 items-center justify-center rounded-[1.35rem] text-white shadow-[0_18px_35px_rgba(168,85,247,0.25)] transition duration-300 hover:-translate-y-0.5 hover:brightness-105 focus:outline-none focus:ring-4 focus:ring-purple-200/80 dark:focus:ring-purple-400/20 lg:mx-0 ${playing ? 'is-playing' : ''}`}
-          style={{ background: theoryActionGradient }}
+          className={`theory-audio-play trial-booking-start-button shop-button-static-gradient relative mx-auto flex h-[4.45rem] w-[4.45rem] shrink-0 items-center justify-center rounded-full text-white motion-safe:hover:-translate-y-0.5 motion-safe:hover:scale-105 motion-safe:active:scale-95 focus:outline-none focus:ring-4 focus:ring-purple-200/80 dark:focus:ring-purple-400/20 lg:mx-0 ${playing ? 'is-playing' : ''}`}
         >
           <span className="theory-audio-play-ring" aria-hidden="true" />
           {playing ? <Pause className="relative z-10 h-7 w-7 fill-current" /> : <Play className="relative z-10 ml-1 h-7 w-7 fill-current" />}
@@ -346,9 +346,9 @@ function PremiumAudioPlayer({ url, title, lang }: { url: string; title: string; 
                 <span className={`h-2.5 w-2.5 rounded-full ${playing ? 'bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.65)]' : 'bg-purple-200 dark:bg-purple-400/[0.45]'}`} />
                 <span className="font-body text-xs font-black uppercase text-purple-400 dark:text-purple-200">{playing ? copy.listening : copy.ready}</span>
               </div>
-              <div className="mt-1 truncate font-display text-xl font-black leading-tight text-purple-800 dark:text-purple-100 sm:text-2xl">{translateDefaultTitle(lang, title) || copy.repeat}</div>
+              <div className="mt-1 truncate font-display text-xl font-black leading-tight text-purple-700 dark:text-purple-100 sm:text-2xl">{translateDefaultTitle(lang, title) || copy.repeat}</div>
             </div>
-            <div className="mx-auto flex items-center gap-3 rounded-2xl border border-purple-100/[0.7] bg-white/[0.78] px-3 py-2 shadow-sm dark:border-purple-400/15 dark:bg-white/[0.08] sm:mx-0">
+            <div className="mx-auto flex items-center gap-3 rounded-full border border-purple-100/[0.7] bg-white/[0.78] px-3 py-2 shadow-sm dark:border-purple-400/15 dark:bg-white/[0.08] sm:mx-0">
               <div className={`theory-audio-eq ${playing ? 'is-active' : ''}`} aria-hidden="true">
                 <span /><span /><span /><span /><span /><span /><span />
               </div>
@@ -358,7 +358,7 @@ function PremiumAudioPlayer({ url, title, lang }: { url: string; title: string; 
 
           <div className="relative rounded-full bg-white/70 p-1.5 shadow-inner dark:bg-white/10">
             <div className="relative h-3 overflow-hidden rounded-full bg-purple-100/[0.85] dark:bg-[#1d1031]">
-              <div className="theory-audio-progress absolute inset-y-0 left-0 rounded-full" style={{ width: `${progressPercent}%`, background: theoryActionGradient }} />
+              <div className="theory-audio-progress absolute inset-y-0 left-0 rounded-full" style={{ width: `${progressPercent}%` }} />
             </div>
             <input
               type="range"
@@ -394,13 +394,13 @@ function PremiumAudioPlayer({ url, title, lang }: { url: string; title: string; 
             }}
             aria-label={copy.volume}
             className="theory-audio-volume h-5 min-w-0 flex-1 cursor-pointer"
-            style={{ background: `linear-gradient(90deg, #B58DFF 0%, #EFA4DE ${volumePercent}%, rgba(216,180,254,0.28) ${volumePercent}%, rgba(216,180,254,0.28) 100%)` }}
+            style={{ '--volume-level': `${volumePercent}%` } as CSSProperties}
           />
         </div>
-        <div className="flex items-center justify-center gap-1 rounded-2xl bg-purple-50/80 p-1 dark:bg-white/[0.08]" aria-label={copy.speed}>
-          {speedOptions.map(value => <button key={value} type="button" onClick={() => changeSpeed(value)} className={`rounded-xl px-3 py-2 font-body text-xs font-black transition duration-200 hover:-translate-y-0.5 ${speed === value ? 'bg-white text-purple-700 shadow-sm dark:bg-white/[0.18] dark:text-white' : 'text-purple-400 hover:text-purple-600 dark:text-purple-300'}`}>{value}x</button>)}
+        <div className="flex items-center justify-center gap-1 rounded-full bg-purple-50/80 p-1 dark:bg-white/[0.08]" aria-label={copy.speed}>
+          {speedOptions.map(value => <button key={value} type="button" onClick={() => changeSpeed(value)} className={`rounded-full px-3 py-2 font-body text-xs font-black transition duration-200 hover:-translate-y-0.5 ${speed === value ? 'bg-white text-purple-700 shadow-sm dark:bg-white/[0.18] dark:text-white' : 'text-purple-400 hover:text-purple-600 dark:text-purple-400'}`}>{value}x</button>)}
         </div>
-        <button type="button" onClick={download} disabled={downloading} style={downloading ? { background: theoryActionGradient } : undefined} className={`inline-flex items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 font-body text-xs font-black shadow-sm transition duration-200 hover:-translate-y-0.5 disabled:opacity-50 ${downloading ? 'border-transparent text-white' : 'border-purple-100 bg-white/[0.85] text-purple-600 hover:border-purple-200 hover:bg-white dark:border-purple-400/20 dark:bg-white/[0.08] dark:text-purple-100'}`}>
+        <button type="button" onClick={download} disabled={downloading} style={downloading ? { background: theoryActionGradient } : undefined} className={`inline-flex items-center justify-center gap-2 rounded-full border px-4 py-2.5 font-body text-xs font-black shadow-sm transition duration-200 hover:-translate-y-0.5 disabled:opacity-50 ${downloading ? 'border-transparent text-white' : 'border-purple-100 bg-white/[0.85] text-purple-600 hover:border-purple-200 hover:bg-white dark:border-purple-400/20 dark:bg-white/[0.08] dark:text-purple-100'}`}>
           {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{copy.download}
         </button>
       </div>
@@ -410,20 +410,21 @@ function PremiumAudioPlayer({ url, title, lang }: { url: string; title: string; 
 
 function TheoryAudio({ block, lang }: { block: Extract<TheoryBlock, { type: 'audio' }>; lang: Lang }) {
   const copy = vc(lang);
+  const { ref, visible } = useAssetVisibility();
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    if (!block.audio) return setUrl(null);
+    if (!visible || !block.audio) return setUrl(null);
     if (/^(https?:|data:|blob:)/.test(block.audio)) setUrl(block.audio);
     else signedUrlFor(block.audio, 3600).then(value => { if (alive) setUrl(value); });
     return () => { alive = false; };
-  }, [block.audio]);
+  }, [block.audio, visible]);
   return (
-    <section className="rounded-[1.75rem] border border-pink-100 bg-gradient-to-r from-pink-50/80 via-white to-purple-50/80 p-5 dark:border-pink-400/15 dark:from-pink-500/10 dark:via-white/5 dark:to-purple-500/10">
+    <section ref={ref} className="theory-shop-panel rounded-[1.75rem] p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white text-pink-500 shadow-md dark:bg-white/10 dark:text-pink-200"><Headphones className="h-7 w-7" /></span>
+        <img src="/backgrounds/theory-sticker-audio.png" alt="" aria-hidden="true" className="h-14 w-14 shrink-0 object-contain" />
         <div className="min-w-0 flex-1">
-          <h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.repeat}</h3>
+          <h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.repeat}</h3>
           {block.description && <p className="mt-1 font-body text-sm font-bold leading-6 text-purple-500 dark:text-purple-200">{block.description}</p>}
         </div>
       </div>
@@ -704,11 +705,11 @@ function TheoryVoicePractice({ items, lang }: { items: TheoryVocabularyItem[]; l
   };
 
   return (
-    <section className="rounded-[1.75rem] border border-pink-100 bg-gradient-to-br from-white via-pink-50/70 to-sky-50 p-5 shadow-lg shadow-purple-100/35 dark:border-pink-400/15 dark:from-pink-500/10 dark:via-white/5 dark:to-sky-500/10 dark:shadow-none">
+    <section className="theory-shop-panel rounded-[1.75rem] p-5">
       <div className="mb-5 flex flex-col gap-3 text-center sm:flex-row sm:items-center sm:text-left">
-        <span className="mx-auto flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-white shadow-md sm:mx-0" style={{ background: theoryActionGradient }}><Mic className="h-7 w-7" /></span>
+        <img src="/backgrounds/theory-sticker-speaking.png" alt="" aria-hidden="true" className="mx-auto h-14 w-14 shrink-0 object-contain sm:mx-0" />
         <div className="min-w-0 flex-1">
-          <h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{copy.voicePractice}</h3>
+          <h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{copy.voicePractice}</h3>
           <p className="mt-1 font-body text-sm font-bold leading-6 text-purple-500 dark:text-purple-200">{copy.voicePracticeHint}</p>
         </div>
         <div className="rounded-2xl bg-white/80 px-4 py-2 text-center font-body text-xs font-black text-purple-400 shadow-sm dark:bg-white/10 dark:text-purple-200">{index + 1} / {practiceItems.length}</div>
@@ -721,7 +722,7 @@ function TheoryVoicePractice({ items, lang }: { items: TheoryVocabularyItem[]; l
               {allExcellent ? <Check className="h-7 w-7" /> : <Headphones className="h-7 w-7" />}
             </span>
             <div className="pt-[clamp(2.05rem,2.6vw,2.45rem)]">
-              <h4 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{copy.practiceComplete}</h4>
+              <h4 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{copy.practiceComplete}</h4>
               <p className="mt-1 font-body text-sm font-bold text-purple-500 dark:text-purple-200">{allExcellent ? copy.practiceAllGreat : copy.practiceNeedsRepeat}</p>
             </div>
           </div>
@@ -759,7 +760,7 @@ function TheoryVoicePractice({ items, lang }: { items: TheoryVocabularyItem[]; l
       ) : (
       <div className="theory-voice-practice-card relative mx-auto min-h-[430px] w-full overflow-hidden rounded-[2rem] border border-pink-100 bg-cover p-5 text-center shadow-md shadow-purple-100/45 dark:border-purple-400/15 dark:shadow-none sm:min-h-[455px] sm:p-6">
         <div className="relative z-10 flex min-h-[390px] flex-col items-center justify-end pt-40 sm:min-h-[410px] sm:pt-44">
-          <div className="flex items-center justify-center gap-2 font-body text-sm font-black text-purple-500 drop-shadow-sm sm:text-base">
+          <div className="flex translate-y-2 items-center justify-center gap-2 font-body text-sm font-black text-purple-500 drop-shadow-sm sm:text-base">
             <span className="voice-practice-star" aria-hidden="true" />
             <span>{copy.repeatWord}</span>
             <span className="voice-practice-star" aria-hidden="true" />
@@ -767,14 +768,14 @@ function TheoryVoicePractice({ items, lang }: { items: TheoryVocabularyItem[]; l
           <div className="mt-3 grid w-full max-w-[24rem] grid-cols-[1fr_auto_1fr] items-center gap-x-4">
             <span aria-hidden="true" />
             <h4 className={`text-center font-display text-5xl font-black leading-none transition-colors duration-300 sm:text-6xl ${tone.word}`}>{current.word}</h4>
-            <button type="button" onClick={() => pronounce(current.word)} style={speaking ? { background: theoryActionGradient } : undefined} className={`flex h-12 w-12 translate-y-1 items-center justify-center rounded-2xl shadow-md transition hover:translate-y-0.5 ${speaking ? 'animate-pulse text-white hover:brightness-105 dark:text-white' : 'bg-white/90 text-[#7C3EDB] hover:bg-white dark:bg-white/15 dark:text-purple-100'}`} aria-label={copy.listenWord}>
+            <button type="button" onClick={() => pronounce(current.word)} style={speaking ? { background: 'linear-gradient(90deg, #b54df2, #9742f5, #7040ed)', backgroundSize: '200% 200%', backgroundPosition: '0% 50%' } : undefined} className={`flex h-12 w-12 translate-y-1 items-center justify-center rounded-full shadow-md transition hover:translate-y-0.5 ${speaking ? 'animate-pulse text-white hover:brightness-105 dark:text-white' : 'bg-white/90 text-[#7C3EDB] hover:bg-white dark:bg-white/15 dark:text-purple-100'}`} aria-label={copy.listenWord}>
               <Volume2 className="h-5 w-5" />
             </button>
           </div>
           {current.transcription && <div className="mt-2 font-body text-sm font-bold text-pink-400">{current.transcription}</div>}
           <div className="mt-3 w-full text-center font-body text-base font-semibold text-[#7C3EDB] dark:text-purple-200">{current.translation}</div>
 
-          <div className={`mt-5 w-full max-w-2xl rounded-[2rem] border-[3px] border-dashed px-5 py-4 text-center shadow-sm transition-colors duration-300 dark:shadow-none ${tone.panel}`}>
+          <div className={`mt-5 w-full max-w-2xl rounded-full border-[3px] border-dashed px-5 py-4 text-center shadow-sm transition-colors duration-300 dark:shadow-none ${tone.panel}`}>
             <div className="grid items-center gap-3 sm:grid-cols-[auto_auto_minmax(0,1fr)] sm:text-left">
               <Mic className="mx-auto h-8 w-8 shrink-0 opacity-90 sm:mx-0" />
               <div className={`voice-practice-wave mx-auto sm:mx-0 ${isVoiceActive ? 'is-active' : ''}`} aria-hidden="true">
@@ -803,16 +804,16 @@ function TheoryVoicePractice({ items, lang }: { items: TheoryVocabularyItem[]; l
 
           <div className="mt-7 grid w-full max-w-[34rem] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-6 sm:gap-10">
             <div className="flex justify-end">
-              <button type="button" onClick={() => pronounce(current.word)} style={speaking ? { background: theoryActionGradient } : undefined} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl px-5 font-body text-sm font-black shadow-md transition hover:-translate-y-0.5 ${speaking ? 'animate-pulse text-white hover:brightness-105 dark:text-white' : 'bg-white/90 text-[#7C3EDB] hover:bg-white dark:bg-white/15 dark:text-purple-100'}`} aria-label={copy.listenWord}>
+              <button type="button" onClick={() => pronounce(current.word)} style={speaking ? { background: 'linear-gradient(90deg, #b54df2, #9742f5, #7040ed)', backgroundSize: '200% 200%', backgroundPosition: '0% 50%' } : undefined} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 font-body text-sm font-black shadow-md transition hover:-translate-y-0.5 ${speaking ? 'animate-pulse text-white hover:brightness-105 dark:text-white' : 'bg-white/90 text-[#7C3EDB] hover:bg-white dark:bg-white/15 dark:text-purple-100'}`} aria-label={copy.listenWord}>
                 <Volume2 className="h-5 w-5" />
                 {listenCta}
               </button>
             </div>
-            <button type="button" onClick={recording ? stop : start} style={{ background: theoryActionGradient }} className={`flex h-16 w-16 items-center justify-center rounded-full text-white shadow-xl shadow-purple-200/50 transition hover:-translate-y-0.5 hover:brightness-105 dark:shadow-none ${recording ? 'animate-pulse' : ''}`} aria-label={recording ? copy.stop : copy.sayIt}>
+            <button type="button" onClick={recording ? stop : start} style={{ background: 'linear-gradient(90deg, #b54df2, #9742f5, #7040ed)', backgroundSize: '200% 200%', backgroundPosition: '0% 50%' }} className={`flex h-16 w-16 items-center justify-center rounded-full text-white shadow-xl shadow-purple-200/50 transition hover:-translate-y-0.5 hover:brightness-105 dark:shadow-none ${recording ? 'animate-pulse' : ''}`} aria-label={recording ? copy.stop : copy.sayIt}>
               {recording ? <Square className="h-6 w-6 fill-current" /> : <Mic className="h-8 w-8" />}
             </button>
             <div className="flex justify-start">
-              <button type="button" onClick={() => { stop(); setTranscript(''); setMessage(''); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-white/90 px-5 font-body text-sm font-black text-purple-600 shadow-md transition hover:-translate-y-0.5 hover:bg-white dark:bg-white/15 dark:text-purple-100" aria-label={copy.tryAgain}>
+              <button type="button" onClick={() => { stop(); setTranscript(''); setMessage(''); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white/90 px-5 font-body text-sm font-black text-purple-600 shadow-md transition hover:-translate-y-0.5 hover:bg-white dark:bg-white/15 dark:text-purple-100" aria-label={copy.tryAgain}>
                 <RotateCcw className="h-5 w-5" />
                 {copy.tryAgain}
               </button>
@@ -836,12 +837,12 @@ function VocabularyCard({ item, lang }: { item: TheoryVocabularyItem; lang: Lang
 
   return (
     <button type="button" onClick={() => pronounce(item.word)} aria-label={`${copy.listenWord} ${item.word}`} className="group relative w-[min(15.5rem,76vw)] shrink-0 snap-start rounded-3xl border border-white bg-white/90 p-4 text-center shadow-md shadow-purple-100/40 transition duration-300 hover:-translate-y-1 hover:border-pink-200 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-pink-100 dark:border-purple-400/15 dark:bg-white/5 dark:shadow-none dark:hover:border-pink-400/30 dark:focus:ring-pink-400/10">
-      <span style={speaking ? { background: theoryActionGradient } : undefined} className={`absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-xl shadow-md transition ${speaking ? 'text-white' : 'bg-purple-50 text-purple-400 group-hover:bg-purple-100 group-hover:text-purple-600 dark:bg-white/10 dark:text-purple-200'}`}><Volume2 className={`h-4 w-4 ${speaking ? 'animate-pulse' : ''}`} /></span>
-      <VocabularyVisual image={item.image} emoji={item.emoji} alt={item.word} className="mx-auto h-28 w-28 group-hover:scale-105" />
-      <h4 className="mt-3 font-display text-xl font-black text-purple-800 dark:text-purple-100">{item.word || copy.word}</h4>
+      <span style={speaking ? { background: 'linear-gradient(90deg, #b54df2, #9742f5, #7040ed)', backgroundSize: '200% 200%', backgroundPosition: '0% 50%' } : undefined} className={`absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full shadow-md transition ${speaking ? 'text-white' : 'bg-purple-50 text-purple-400 group-hover:bg-purple-100 group-hover:text-purple-600 dark:bg-white/10 dark:text-purple-200'}`}><Volume2 className={`h-4 w-4 ${speaking ? 'animate-pulse' : ''}`} /></span>
+      <VocabularyVisual image={item.image} emoji={item.emoji} alt={item.word} className="mx-auto h-28 w-28 group-hover:scale-105" shrinkSticker={item.word.trim().toLowerCase() === 'elephant'} removeWhiteBackground />
+      <h4 className="mt-3 font-display text-xl font-black text-purple-700 dark:text-purple-100">{item.word || copy.word}</h4>
       {item.transcription && <div className="mt-1 font-body text-sm font-bold text-pink-400">{item.transcription}</div>}
       <div className="mt-2 font-body text-sm font-extrabold text-purple-500 dark:text-purple-200">{item.translation}</div>
-      <div className="mt-3 font-body text-[11px] font-black uppercase text-purple-300 transition group-hover:text-pink-400 dark:text-purple-400">{copy.tapToListen}</div>
+      <div className="mt-3 font-body text-[11px] font-black uppercase text-purple-400 transition group-hover:text-pink-400 dark:text-purple-400">{copy.tapToListen}</div>
     </button>
   );
 }
@@ -849,6 +850,7 @@ function VocabularyCard({ item, lang }: { item: TheoryVocabularyItem; lang: Lang
 function ExampleCard({ item, index, lang }: { item: TheoryExampleItem; index: number; lang: Lang }) {
   const copy = vc(lang);
   const { speaking, pronounce } = usePronunciation(lang, item.audio_url, item.audio);
+  const playbackStyle = speaking ? { background: 'linear-gradient(90deg, #b54df2, #9742f5, #7040ed)', backgroundSize: '200% 200%', backgroundPosition: '0% 50%' } : undefined;
   const listenCta = lang === 'en' ? 'Listen' : lang === 'ua' ? 'Прослухати' : 'Прослушать';
   const sentenceKey = item.sentence.toLowerCase();
   const imageClass = sentenceKey.includes('love')
@@ -861,15 +863,15 @@ function ExampleCard({ item, index, lang }: { item: TheoryExampleItem; index: nu
       <div className={`absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,rgba(250,232,255,0.95),transparent_38%),radial-gradient(circle_at_80%_82%,rgba(237,233,254,0.72),transparent_38%)] transition-opacity dark:opacity-20 ${speaking ? 'opacity-100' : 'opacity-0 group-focus:opacity-100'}`} />
       <div className="absolute left-5 right-5 top-5 z-10 flex items-center justify-between gap-3">
         <span className={`flex h-9 w-9 items-center justify-center rounded-2xl font-display text-sm font-black shadow-sm transition ${speaking ? 'bg-purple-100 text-[#7C3EDB]' : 'bg-pink-50 text-pink-500 group-focus:bg-purple-100 group-focus:text-[#7C3EDB] dark:bg-pink-500/20 dark:text-pink-100'}`}>{index + 1}</span>
-        <span style={speaking ? { background: theoryActionGradient } : undefined} className={`flex h-10 w-10 items-center justify-center rounded-2xl shadow-md transition ${speaking ? 'text-white' : 'bg-white text-[#7C3EDB] group-hover:bg-purple-50 dark:bg-white/10 dark:text-purple-100'}`}><Volume2 className={`h-5 w-5 ${speaking ? 'animate-pulse' : ''}`} /></span>
+        <span style={playbackStyle} className={`flex h-10 w-10 items-center justify-center rounded-full shadow-md transition ${speaking ? 'text-white' : 'bg-white text-[#7C3EDB] group-hover:bg-purple-50 dark:bg-white/10 dark:text-purple-100'}`}><Volume2 className={`h-5 w-5 ${speaking ? 'animate-pulse' : ''}`} /></span>
       </div>
       <div className="absolute left-5 top-[4.6rem] z-10 max-w-[72%]">
-        <div className="font-display text-xl font-black text-purple-950 dark:text-purple-100">{item.sentence || 'Example sentence'}</div>
-        {item.translation && <div className="mt-3 font-body text-sm font-extrabold text-purple-500 dark:text-purple-200">{item.translation}</div>}
-        {item.note && <div className="mt-3 rounded-xl bg-purple-50/80 px-3 py-2 font-body text-xs font-bold text-purple-400 dark:bg-white/5 dark:text-purple-300">{item.note}</div>}
+        <div className="font-body text-xl font-extrabold text-purple-700 dark:text-purple-200">{item.sentence || 'Example sentence'}</div>
+        {item.translation && <div className="mt-3 font-body text-sm font-extrabold text-purple-700 dark:text-purple-200">{item.translation}</div>}
+        {item.note && <div className="mt-3 rounded-xl bg-purple-50/80 px-3 py-2 font-body text-xs font-bold text-purple-400 dark:bg-white/5 dark:text-purple-400">{item.note}</div>}
       </div>
       {item.image && <VocabularyVisual image={item.image} alt={item.sentence} className={imageClass} />}
-      <span className="absolute bottom-5 left-5 z-10 inline-flex min-h-10 items-center gap-2 rounded-2xl border border-purple-100 bg-white/80 px-4 font-body text-sm font-black text-[#9B48FF] shadow-sm transition group-hover:border-purple-200 group-hover:bg-purple-50 dark:border-purple-400/15 dark:bg-white/10 dark:text-purple-100">
+      <span style={playbackStyle} className={`absolute bottom-5 left-5 z-10 inline-flex min-h-10 items-center gap-2 rounded-full border px-4 font-body text-sm font-black shadow-sm transition ${speaking ? 'border-transparent text-white' : 'border-purple-100 bg-white/80 text-[#9B48FF] group-hover:border-purple-200 group-hover:bg-purple-50 dark:border-purple-400/15 dark:bg-white/10 dark:text-purple-100'}`}>
         <Volume2 className="h-4 w-4" />
         {listenCta}
       </span>
@@ -882,10 +884,10 @@ function VocabularySection({ title, items, lang }: { title: string; items: Theor
   if (items.length === 0) return null;
   const scrollLabel = lang === 'en' ? 'Scroll words' : lang === 'ua' ? 'Прокрутити слова' : 'Прокрутить слова';
   return (
-    <section className="rounded-[1.75rem] border border-pink-100 bg-gradient-to-br from-pink-50/60 via-white to-purple-50/50 p-5 dark:border-pink-400/15 dark:from-pink-500/10 dark:via-white/5 dark:to-purple-500/10">
+    <section className="theory-shop-panel rounded-[1.75rem] p-5">
       <div className="mb-5 flex items-center gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-pink-500 shadow-sm dark:bg-white/10"><Languages className="h-5 w-5" /></span>
-        <h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, title) || copy.newWords}</h3>
+        <img src="/backgrounds/theory-sticker-new-words.png" alt="" aria-hidden="true" className="h-14 w-14 shrink-0 object-contain" />
+        <h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, title) || copy.newWords}</h3>
       </div>
       <HorizontalCardScroller ariaLabel={scrollLabel}>
         {items.map(item => <VocabularyCard key={item.id} item={item} lang={lang} />)}
@@ -899,10 +901,10 @@ function ExamplesSection({ title, items, lang }: { title: string; items: TheoryE
   if (items.length === 0) return null;
   const scrollLabel = lang === 'en' ? 'Scroll examples' : lang === 'ua' ? 'Прокрутити приклади' : 'Прокрутить примеры';
   return (
-    <section className="rounded-[1.75rem] border border-violet-100 bg-gradient-to-br from-violet-50/70 via-white to-pink-50/50 p-5 dark:border-violet-400/15 dark:from-violet-500/10 dark:via-white/5 dark:to-pink-500/10">
+    <section className="theory-shop-panel rounded-[1.75rem] p-5">
       <div className="mb-5 flex items-center gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-violet-500 shadow-sm dark:bg-white/10"><MessageSquareQuote className="h-5 w-5" /></span>
-        <h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, title) || copy.examples}</h3>
+        <img src="/backgrounds/theory-sticker-examples.png" alt="" aria-hidden="true" className="h-14 w-14 shrink-0 object-contain" />
+        <h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, title) || copy.examples}</h3>
       </div>
       <HorizontalCardScroller ariaLabel={scrollLabel}>
         {items.map((item, index) => <ExampleCard key={item.id} item={item} index={index} lang={lang} />)}
@@ -913,11 +915,11 @@ function ExamplesSection({ title, items, lang }: { title: string; items: TheoryE
 
 function TheoryImage({ block, lang }: { block: TheoryImageBlock; lang: Lang }) {
   return (
-    <section className="rounded-[1.75rem] border border-sky-100 bg-gradient-to-br from-sky-50/80 via-white to-purple-50/60 p-5 dark:border-sky-400/15 dark:from-sky-500/10 dark:via-white/5 dark:to-purple-500/10">
-      {block.title && <h3 className="mb-4 font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, block.title)}</h3>}
+    <section className="theory-shop-panel rounded-[1.75rem] p-5">
+      {block.title && <h3 className="mb-4 font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, block.title)}</h3>}
       {block.image
-        ? <WorkbookAssetImage path={block.image} alt={block.caption || block.title || 'Theory'} className={`mx-auto rounded-3xl object-contain shadow-lg ${block.size === 'small' ? 'max-h-52 max-w-sm' : 'max-h-96 max-w-2xl'}`} surface="TheoryLessonView.TheoryImage" fallback={<div className="mx-auto flex h-40 max-w-md items-center justify-center rounded-3xl border border-dashed border-purple-200 bg-white/70 text-purple-300 dark:border-purple-700 dark:bg-white/5"><ImageIcon className="h-10 w-10" /></div>} />
-        : <div className="mx-auto flex h-40 max-w-md items-center justify-center rounded-3xl border border-dashed border-purple-200 bg-white/70 text-purple-300 dark:border-purple-700 dark:bg-white/5"><ImageIcon className="h-10 w-10" /></div>}
+        ? <WorkbookAssetImage path={block.image} alt={block.caption || block.title || 'Theory'} className={`mx-auto rounded-3xl object-contain shadow-lg ${block.size === 'small' ? 'max-h-52 max-w-sm' : 'max-h-96 max-w-2xl'}`} surface="TheoryLessonView.TheoryImage" fallback={<div className="mx-auto flex h-40 max-w-md items-center justify-center rounded-3xl border border-dashed border-purple-200 bg-white/70 text-purple-400 dark:border-purple-700 dark:bg-white/5"><ImageIcon className="h-10 w-10" /></div>} />
+        : <div className="mx-auto flex h-40 max-w-md items-center justify-center rounded-3xl border border-dashed border-purple-200 bg-white/70 text-purple-400 dark:border-purple-700 dark:bg-white/5"><ImageIcon className="h-10 w-10" /></div>}
       {block.caption && <p className="mx-auto mt-4 max-w-2xl text-center font-body text-sm font-bold leading-6 text-purple-500 dark:text-purple-200">{block.caption}</p>}
     </section>
   );
@@ -926,13 +928,13 @@ function TheoryImage({ block, lang }: { block: TheoryImageBlock; lang: Lang }) {
 function TextBlock({ block, lang }: { block: TheoryTextBlock; lang: Lang }) {
   const lines = block.body.split('\n').map(line => line.trim()).filter(Boolean);
   if (block.style === 'rule') return (
-    <section className="rounded-[1.75rem] border border-pink-100 bg-gradient-to-r from-pink-50 via-purple-50 to-sky-50 p-5 shadow-sm dark:border-pink-400/15 dark:from-pink-500/10 dark:via-purple-500/10 dark:to-sky-500/10">
-      <div className="flex gap-4"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-pink-500 shadow-sm dark:bg-white/10"><Sparkles className="h-5 w-5" /></span><div>{block.title && <h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, block.title)}</h3>}<p className="mt-2 whitespace-pre-line font-body text-base font-bold leading-8 text-purple-600 dark:text-purple-200">{block.body}</p></div></div>
+    <section className="theory-shop-panel rounded-[1.75rem] p-5">
+      <div className="flex gap-4"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-pink-500 shadow-sm dark:bg-white/10"><Sparkles className="h-5 w-5" /></span><div>{block.title && <h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, block.title)}</h3>}<p className="mt-2 whitespace-pre-line font-body text-base font-bold leading-8 text-purple-600 dark:text-purple-200">{block.body}</p></div></div>
     </section>
   );
   return (
-    <section className="rounded-[1.75rem] border border-purple-100 bg-white/85 p-5 shadow-sm dark:border-purple-400/15 dark:bg-white/5">
-      {block.title && <h3 className="mb-3 font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, block.title)}</h3>}
+    <section className="theory-shop-panel rounded-[1.75rem] p-5">
+      {block.title && <h3 className="mb-3 font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, block.title)}</h3>}
       {block.style === 'paragraph' ? <p className="whitespace-pre-line font-body text-base font-bold leading-8 text-purple-600 dark:text-purple-200">{block.body}</p> : block.style === 'numbered' ? <ol className="space-y-3">{lines.map((line, index) => <li key={index} className="flex gap-3 font-body text-base font-bold leading-7 text-purple-600 dark:text-purple-200"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-pink-100 to-purple-100 text-xs font-black text-purple-600 dark:from-pink-500/20 dark:to-purple-500/20 dark:text-purple-100">{index + 1}</span><span>{line}</span></li>)}</ol> : <ul className="space-y-3">{lines.map((line, index) => <li key={index} className="flex gap-3 font-body text-base font-bold leading-7 text-purple-600 dark:text-purple-200"><Check className="mt-1 h-5 w-5 shrink-0 text-pink-400" /><span>{line}</span></li>)}</ul>}
     </section>
   );
@@ -944,17 +946,12 @@ function BlockView({ block, lang }: { block: TheoryBlock; lang: Lang }) {
   if (block.type === 'image') return <TheoryImage block={block} lang={lang} />;
   if (block.type === 'audio') return <TheoryAudio block={block} lang={lang} />;
   if (block.type === 'rule') {
-    const accent = block.accent === 'mint'
-      ? 'border-emerald-100 from-emerald-50 via-white to-sky-50 dark:border-emerald-400/15 dark:from-emerald-500/10 dark:to-sky-500/10'
-      : block.accent === 'purple'
-        ? 'border-purple-100 from-purple-50 via-white to-violet-50 dark:border-purple-400/15 dark:from-purple-500/10 dark:to-violet-500/10'
-        : 'border-pink-100 from-pink-50 via-white to-purple-50 dark:border-pink-400/15 dark:from-pink-500/10 dark:to-purple-500/10';
     return (
-      <section className={`rounded-[1.75rem] border bg-gradient-to-r p-5 shadow-sm ${accent}`}>
+      <section className="theory-shop-panel rounded-[1.75rem] p-5">
         <div className="flex gap-4">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-amber-500 shadow-md dark:bg-white/10"><Lightbulb className="h-6 w-6" /></span>
           <div className="min-w-0 flex-1">
-            <h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.rememberRule}</h3>
+            <h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.rememberRule}</h3>
             <p className="mt-2 whitespace-pre-line font-body text-base font-bold leading-8 text-purple-600 dark:text-purple-200">{block.body}</p>
             {block.formula && <div className="mt-4 rounded-2xl border border-white bg-white/80 px-4 py-3 text-center font-display text-base font-black text-purple-700 shadow-sm dark:border-purple-400/15 dark:bg-white/5 dark:text-purple-100">{block.formula}</div>}
           </div>
@@ -963,23 +960,23 @@ function BlockView({ block, lang }: { block: TheoryBlock; lang: Lang }) {
     );
   }
   if (block.type === 'examples') return (
-    <section className="rounded-[1.75rem] border border-violet-100 bg-gradient-to-br from-violet-50/70 via-white to-pink-50/50 p-5 dark:border-violet-400/15 dark:from-violet-500/10 dark:via-white/5 dark:to-pink-500/10">
-      <div className="mb-5 flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-violet-500 shadow-sm dark:bg-white/10"><MessageSquareQuote className="h-5 w-5" /></span><h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.examples}</h3></div>
+    <section className="theory-shop-panel rounded-[1.75rem] p-5">
+      <div className="mb-5 flex items-center gap-3"><img src="/backgrounds/theory-sticker-examples.png" alt="" aria-hidden="true" className="h-14 w-14 shrink-0 object-contain" /><h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.examples}</h3></div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{block.items.map((item, index) => <ExampleCard key={item.id} item={item} index={index} lang={lang} />)}</div>
     </section>
   );
   if (block.type === 'vocabulary') return (
     <>
-      <section className="rounded-[1.75rem] border border-pink-100 bg-gradient-to-br from-pink-50/60 via-white to-purple-50/50 p-5 dark:border-pink-400/15 dark:from-pink-500/10 dark:via-white/5 dark:to-purple-500/10">
-        <div className="mb-5 flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-pink-500 shadow-sm dark:bg-white/10"><Languages className="h-5 w-5" /></span><h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.newWords}</h3></div>
+      <section className="theory-shop-panel rounded-[1.75rem] p-5">
+        <div className="mb-5 flex items-center gap-3"><img src="/backgrounds/theory-sticker-new-words.png" alt="" aria-hidden="true" className="h-14 w-14 shrink-0 object-contain" /><h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.newWords}</h3></div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{block.items.map(item => <VocabularyCard key={item.id} item={item} lang={lang} />)}</div>
       </section>
       <TheoryVoicePractice items={block.items} lang={lang} />
     </>
   );
   return (
-    <section className="overflow-hidden rounded-[1.75rem] border border-purple-100 bg-white shadow-sm dark:border-purple-400/15 dark:bg-white/5">
-      <div className="bg-gradient-to-r from-pink-50 to-purple-50 px-5 py-4 dark:from-pink-500/10 dark:to-purple-500/10"><h3 className="font-display text-2xl font-black text-purple-800 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.grammarRule}</h3></div>
+    <section className="theory-shop-panel overflow-hidden rounded-[1.75rem]">
+      <div className="border-b border-purple-100/70 px-5 py-4 dark:border-white/10"><h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{translateDefaultTitle(lang, block.title) || copy.grammarRule}</h3></div>
       <div className="overflow-x-auto"><table className="min-w-[620px] w-full border-collapse"><thead><tr>{block.columns.map((column, index) => <th key={index} className="border-b border-r border-purple-100 bg-purple-50/60 px-4 py-3 text-left font-display text-sm font-black text-purple-700 last:border-r-0 dark:border-purple-400/15 dark:bg-white/5 dark:text-purple-100">{column}</th>)}</tr></thead><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex} className="transition hover:bg-pink-50/40 dark:hover:bg-white/5">{block.columns.map((_, cellIndex) => <td key={cellIndex} className="border-b border-r border-purple-50 px-4 py-3 font-body text-sm font-bold leading-6 text-purple-600 last:border-r-0 dark:border-purple-400/10 dark:text-purple-200">{row[cellIndex]}</td>)}</tr>)}</tbody></table></div>
     </section>
   );
@@ -1005,8 +1002,6 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
       practice: 'практика',
       audio: 'аудио',
       plan: 'Что будем делать?',
-      heroGreetingTitle: 'Привет! 👋',
-      heroGreetingBody: 'Давай выучим новые слова\nи разберём теорию в этом уроке!',
       defaultIntro: 'Сегодня мы учим новую тему на английском языке. Слушай произношение и повторяй за диктором.',
       steps: ['Изучим новые слова', 'Послушаем произношение', 'Потренируемся в примерах'],
       tip: 'Совет',
@@ -1030,8 +1025,6 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
       practice: 'practice',
       audio: 'audio',
       plan: 'What will we do?',
-      heroGreetingTitle: 'Hi! 👋',
-      heroGreetingBody: 'Let’s learn new words\nand explore the theory in this lesson!',
       defaultIntro: 'Today we learn a new topic in English. Listen to the pronunciation and repeat after the speaker.',
       steps: ['Learn new words', 'Listen to pronunciation', 'Practice with examples'],
       tip: 'Tip',
@@ -1055,8 +1048,6 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
       practice: 'практика',
       audio: 'аудіо',
       plan: 'Що будемо робити?',
-      heroGreetingTitle: 'Привіт! 👋',
-      heroGreetingBody: 'Давай вивчимо нові слова\nі розберемо теорію в цьому уроці!',
       defaultIntro: 'Сьогодні ми вивчаємо нову тему англійською. Слухай вимову та повторюй за диктором.',
       steps: ['Вивчимо нові слова', 'Послухаємо вимову', 'Потренуємося у прикладах'],
       tip: 'Порада',
@@ -1080,8 +1071,6 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
     practice: 'практика',
     audio: 'аудио',
     plan: 'Что будем делать?',
-    heroGreetingTitle: 'Привет! 👋',
-    heroGreetingBody: 'Давай выучим новые слова\nи разберём теорию в этом уроке!',
     defaultIntro: 'Сегодня мы учим новую тему на английском языке. Слушай произношение и повторяй за диктором.',
     steps: ['Изучим новые слова', 'Послушаем произношение', 'Потренируемся в примерах'],
     tip: 'Совет',
@@ -1099,9 +1088,9 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
     encourageBody: 'Наша сова-учитель всегда рядом',
   };
   const progressStats = [
-    { value: `${Math.min(vocabularyItems.length, 10)}/10`, label: layoutCopy.words },
-    { value: `${Math.min(exampleBlocks.reduce((sum, block) => sum + block.items.length, 0), 3)}/3`, label: layoutCopy.practice },
-    { value: `${Math.min(audioBlocks.length, 2)}/2`, label: layoutCopy.audio },
+    { value: `${Math.min(vocabularyItems.length, 10)}/10`, label: layoutCopy.words, sticker: '/backgrounds/theory-progress-words.png' },
+    { value: `${Math.min(exampleBlocks.reduce((sum, block) => sum + block.items.length, 0), 3)}/3`, label: layoutCopy.practice, sticker: '/backgrounds/theory-progress-practice.png' },
+    { value: `${Math.min(audioBlocks.length, 2)}/2`, label: layoutCopy.audio, sticker: '/backgrounds/theory-progress-audio.png' },
   ];
   const goalProgressTotal = 20;
   const goalProgressValue = Math.round((progressPercent / 100) * goalProgressTotal);
@@ -1113,45 +1102,54 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
   const tipBody = content?.tipBody?.trim() || layoutCopy.tipBody;
 
   return (
-    <div className="relative space-y-5">
-      <section
-        className="relative h-[clamp(18.7rem,23.5vw,21.7rem)] min-w-0 overflow-hidden rounded-[1.7rem] shadow-[0_18px_44px_rgba(139,92,246,0.14)]"
-      >
-        <div
-          className="absolute inset-0 bg-center bg-no-repeat dark:hidden"
-          style={{
-            backgroundImage: "url('/backgrounds/theory-lesson-owl-hero.png')",
-            backgroundPosition: 'center 50%',
-            backgroundSize: '103% auto',
-          }}
-        />
-        <div
-          className="absolute inset-0 hidden bg-center bg-no-repeat dark:block"
-          style={{
-            backgroundImage: "url('/backgrounds/theory-lesson-owl-hero-dark.png')",
-            backgroundPosition: 'center 50%',
-            backgroundSize: '100% auto',
-          }}
-        />
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(112,67,222,0.2)_0%,rgba(112,67,222,0.05)_50%,rgba(255,255,255,0)_100%)]" />
-        <div className="relative z-10 flex h-full px-[clamp(1.5rem,2.45vw,2.65rem)] py-[clamp(1rem,1.9vw,1.45rem)]">
-          <div className="flex max-w-[29rem] flex-col justify-between">
-            <div className="translate-x-3 translate-y-2">
-              <h2 className="font-display text-[clamp(2.75rem,6vw,4.75rem)] font-black leading-none text-white drop-shadow-[0_8px_22px_rgba(58,28,128,0.24)]">{title}</h2>
-              {content?.subtitle && <p className="mt-3 translate-x-2 font-display text-[clamp(1.08rem,1.7vw,1.45rem)] font-bold leading-snug text-white drop-shadow-[0_4px_14px_rgba(58,28,128,0.18)]">{content.subtitle}</p>}
-            </div>
-            <div className="relative mt-6 max-w-[25rem] translate-x-3 rounded-[1.35rem] bg-white/95 px-6 py-5 font-body text-sm font-extrabold leading-7 text-purple-900 shadow-[0_18px_38px_rgba(105,62,185,0.20)]">
-              <span className="absolute -right-3 top-1/2 h-6 w-6 -translate-y-1/2 rotate-45 bg-white/94" />
-              <span className="relative block font-display text-lg font-black text-purple-700">{layoutCopy.heroGreetingTitle}</span>
-              <span className="relative mt-2 block whitespace-pre-line">{layoutCopy.heroGreetingBody}</span>
-            </div>
-          </div>
-
-        </div>
-      </section>
-
-      <div className="relative isolate grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
+    <div className="relative">
+      <div className="relative isolate grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19.5rem]">
         <main className="relative z-10 space-y-5">
+          <section
+            className="shop-hero-shell relative min-h-[17.5rem] min-w-0 overflow-hidden rounded-[1.7rem] border border-white/70 bg-[linear-gradient(135deg,#ffe5f5_0%,#eadbff_48%,#dceeff_100%)] shadow-xl shadow-purple-100/55 md:h-[17.5rem] dark:border-0 dark:bg-[#211331] dark:shadow-none"
+          >
+            <div
+              className="absolute -inset-3 bg-center bg-no-repeat dark:hidden"
+              style={{
+                backgroundImage: "url('/backgrounds/theory-lesson-owl-hero-full.png')",
+                backgroundPosition: 'center 50%',
+                backgroundSize: 'cover',
+              }}
+            />
+            <div
+              className="absolute -inset-3 hidden bg-center bg-no-repeat dark:block"
+              style={{
+                backgroundImage: "url('/backgrounds/theory-lesson-owl-hero-dark-full.png')",
+                backgroundPosition: 'center 50%',
+                backgroundSize: 'cover',
+              }}
+            />
+            <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(112,67,222,0.2)_0%,rgba(112,67,222,0.05)_50%,rgba(255,255,255,0)_100%)] dark:bg-none" />
+            <div className="relative z-10 flex min-h-[17.5rem] px-[clamp(1.5rem,2.45vw,2.65rem)] py-3 md:h-full">
+              <div className="w-full max-w-[29rem] pl-3 pt-5">
+                <h2 className="shop-hero-title font-display text-[clamp(2.5rem,4vw,3rem)] font-black leading-none text-purple-700 drop-shadow-[0_3px_18px_rgba(255,255,255,0.65)] dark:text-purple-50">{title}</h2>
+                {content?.subtitle && <p className="shop-hero-subtitle mt-2 translate-x-2 font-body text-[clamp(1rem,1.4vw,1.25rem)] font-bold leading-snug text-purple-500 drop-shadow-[0_2px_12px_rgba(255,255,255,0.65)] dark:text-purple-200/80">{content.subtitle}</p>}
+                <div className="mt-2 w-full max-w-[17rem]">
+                  <div className="flex items-center gap-3">
+                    <div className="h-4 flex-1 overflow-hidden rounded-full bg-white/75 shadow-inner dark:bg-white/25">
+                      <div className="h-full rounded-full shadow-[0_0_14px_rgba(168,85,247,0.24)]" style={{ width: `${progressPercent}%`, background: theoryActionGradient }} />
+                    </div>
+                    <span className="font-display text-lg font-black leading-none text-purple-700 dark:text-purple-100">{progressPercent}%</span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-2.5">
+                    {progressStats.map(item => (
+                      <div key={item.label} className="flex min-h-[5.8rem] flex-col items-center justify-center rounded-[1.1rem] border border-white/85 bg-white/85 px-1.5 py-2 text-center shadow-[0_8px_18px_rgba(126,87,194,0.12)] dark:border-white/15 dark:bg-[#231135]/85">
+                        <img src={item.sticker} alt="" aria-hidden="true" draggable={false} className="mx-auto mb-1 h-7 w-7 scale-[1.5] select-none object-contain" />
+                        <div className="font-display text-[1.05rem] font-black leading-tight text-purple-700 dark:text-purple-100">{item.value}</div>
+                        <div className="mt-0.5 font-body text-[0.62rem] font-black leading-tight text-purple-400 dark:text-purple-200">{item.label.split(' ').map((word, index) => <span key={`${item.label}-${index}`} className="block">{word}</span>)}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
           {blocks.length > 0 ? (
             <>
               <VocabularySection title={vocabularyBlocks[0]?.title || ''} items={vocabularyItems} lang={lang} />
@@ -1163,56 +1161,66 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
         </main>
 
         <aside className="relative z-20 flex flex-col gap-4">
-        <section className="theory-dark-solid-card rounded-[1.7rem] border border-purple-100 bg-white px-6 py-5 shadow-[0_18px_38px_rgba(168,85,247,0.10)] dark:border-purple-500/25">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h3 className="font-display text-xl font-black text-purple-700 dark:text-purple-100">{layoutCopy.progress}</h3>
-            <span className="font-display text-lg font-black text-purple-500 dark:text-purple-100">{progressPercent}%</span>
+        <section className="theory-shop-card flex min-h-[17.25rem] flex-col rounded-[1.7rem] px-6 py-5">
+          <div className="mt-2 mb-4 flex items-center justify-between gap-3">
+            <h3 className="font-display text-2xl font-black text-purple-700 dark:text-purple-100">{layoutCopy.progress}</h3>
+            <span className="font-display text-xl font-black text-purple-500 dark:text-purple-100">{progressPercent}%</span>
           </div>
-          <div className="h-3.5 rounded-full bg-purple-50 shadow-inner dark:bg-white/20">
+          <div className="h-5 rounded-full bg-purple-50 shadow-inner dark:bg-white/20">
             <div className="h-full rounded-full shadow-[0_0_16px_rgba(168,85,247,0.28)]" style={{ width: `${progressPercent}%`, background: theoryActionGradient }} />
           </div>
-          <div className="mt-6 grid grid-cols-3 gap-2">
+          <div className="mt-auto grid grid-cols-3 gap-2 pt-6">
             {progressStats.map(item => (
-              <div key={item.label} className="theory-dark-solid-stat rounded-[1.15rem] border border-purple-100 bg-white px-2 py-3 text-center shadow-sm dark:border-purple-500/25 dark:!bg-[#231135]">
+              <div key={item.label} className="theory-dark-solid-stat rounded-[1.15rem] border border-purple-100 bg-white/80 px-2 py-3 text-center shadow-sm dark:border-white/10 dark:!bg-[#231135]">
+                <img src={item.sticker} alt="" aria-hidden="true" draggable={false} className="mx-auto mb-1 h-9 w-9 scale-[1.2] select-none object-contain" />
                 <div className="font-display text-xl font-black text-purple-700 dark:text-purple-100">{item.value}</div>
-                <div className="mt-1 font-body text-[0.64rem] font-black text-purple-300 dark:text-purple-200">{item.label}</div>
+                <div className="mt-1 font-body text-[0.64rem] font-black text-purple-400 dark:text-purple-200">{item.label}</div>
               </div>
             ))}
           </div>
         </section>
 
-        <section className="theory-dark-solid-card rounded-[1.7rem] border border-purple-100 bg-white px-6 py-5 shadow-[0_18px_38px_rgba(168,85,247,0.10)] dark:border-purple-500/25">
+        <section className="theory-shop-card rounded-[1.7rem] px-6 py-5">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="font-display text-xl font-black text-purple-700 dark:text-purple-100">{planTitle}</h3>
-            <img src="/backgrounds/theory-plan-star.png" alt="" draggable={false} className="h-11 w-11 scale-[1.85] select-none object-contain" />
+            <img src="/backgrounds/theory-plan-star.png" alt="" aria-hidden="true" draggable={false} className="invisible h-11 w-11 scale-[1.85] select-none object-contain" />
           </div>
           <div className="space-y-3">
             {visiblePlanSteps.map((step, index) => (
               <div key={step} className="flex items-center gap-3 font-body text-sm font-extrabold text-purple-700 dark:text-purple-200">
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${index === 2 ? 'bg-pink-100 text-pink-500 dark:bg-pink-500/20 dark:text-pink-100' : 'bg-purple-100 text-purple-600 dark:bg-purple-500/20 dark:text-purple-100'}`}><Check className="h-4 w-4" /></span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-600 dark:bg-purple-500/20 dark:text-purple-100"><Check className="h-4 w-4" /></span>
                 <span>{step}</span>
               </div>
             ))}
           </div>
         </section>
 
-        <section className="theory-dark-solid-card rounded-[1.7rem] border border-purple-100 bg-white px-6 py-5 shadow-[0_18px_38px_rgba(168,85,247,0.10)] dark:border-purple-500/25">
+        <section className="theory-shop-card rounded-[1.7rem] px-6 py-5">
           <div className="mb-3 flex items-center gap-3">
             <img src="/backgrounds/theory-tip-bulb.png" alt="" draggable={false} className="h-10 w-10 scale-[1.55] select-none object-contain" />
             <h3 className="font-display text-xl font-black text-purple-700 dark:text-purple-100">{tipTitle}</h3>
           </div>
-          <div className="theory-dark-solid-stat rounded-[1.2rem] border border-dashed border-pink-200 bg-white/80 px-5 py-4 text-center font-body text-sm font-extrabold leading-6 text-purple-900 dark:border-pink-400/30 dark:!bg-[#231135] dark:text-purple-100">
+          <div className="theory-dark-solid-stat rounded-[1.2rem] border border-dashed border-pink-200 bg-white/80 px-5 py-4 text-center font-body text-sm font-extrabold leading-6 text-purple-700 dark:border-pink-400/30 dark:!bg-[#231135] dark:text-purple-200">
             {tipBody}
           </div>
         </section>
 
-        <section className="theory-dark-solid-card rounded-[1.7rem] border border-dashed border-purple-200 bg-white px-6 py-5 shadow-[0_18px_38px_rgba(168,85,247,0.10)] dark:border-purple-500/30">
-          <h3 className="font-display text-xl font-black text-purple-800 dark:text-purple-100">{layoutCopy.howTitle}</h3>
+        <section className="theory-shop-card rounded-[1.7rem] border-dashed px-6 py-5">
+          <h3 className="font-display text-xl font-black text-purple-700 dark:text-purple-100">{layoutCopy.howTitle}</h3>
           <div className="mt-5 space-y-4">
             {layoutCopy.howSteps.map((step, index) => (
-              <div key={step} className="flex items-start gap-4 font-body text-sm font-extrabold leading-6 text-purple-900 dark:text-purple-100">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center text-xl text-[#7C3EDB]">
-                  {index === 0 ? <Mic className="h-6 w-6" /> : index === 1 ? '🦉' : '⭐'}
+              <div key={step} className="flex items-start gap-4 font-body text-sm font-extrabold leading-6 text-purple-700 dark:text-purple-200">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center">
+                  <img
+                    src={[
+                      '/backgrounds/theory-how-step-microphone.png',
+                      '/backgrounds/theory-how-step-owl.png',
+                      '/backgrounds/theory-how-step-key.png',
+                    ][index]}
+                    alt=""
+                    draggable={false}
+                    className="h-full w-full scale-[1.3] select-none object-contain"
+                  />
                 </span>
                 <span>{step}</span>
               </div>
@@ -1220,20 +1228,20 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
           </div>
         </section>
 
-        <section className="theory-dark-solid-card relative min-h-[8.7rem] overflow-hidden rounded-[1.7rem] border border-purple-100 bg-white px-6 py-5 shadow-[0_18px_38px_rgba(168,85,247,0.10)] dark:border-purple-500/25">
-          <div className="relative z-10 max-w-[12rem] pt-3">
-            <h3 className="font-display text-xl font-black text-purple-700 dark:text-purple-100">{layoutCopy.encourageTitle}</h3>
+        <section className="theory-shop-card relative min-h-[8.7rem] overflow-hidden rounded-[1.7rem] px-6 py-5">
+          <div className="relative z-10 -translate-x-1 max-w-[9.5rem] pt-3">
+            <h3 className="font-display text-lg font-black text-purple-700 dark:text-purple-100">{layoutCopy.encourageTitle}</h3>
             <p className="mt-3 font-body text-sm font-extrabold leading-6 text-purple-500 dark:text-purple-200">{layoutCopy.encourageBody} 💜</p>
           </div>
           <img
             src="/backgrounds/theory-lesson-encourage-owl.png"
             alt=""
             draggable={false}
-            className="absolute bottom-[-0.9rem] right-[0.25rem] h-[8.9rem] w-[13.35rem] select-none object-contain object-right-bottom [mask-image:linear-gradient(to_right,transparent_0%,black_22%)]"
+            className="absolute bottom-[-0.3rem] right-[-0.6rem] h-[7.75rem] w-[11.6rem] select-none object-contain object-right-bottom"
           />
         </section>
 
-        <section className="relative w-full">
+          <section className="relative w-full">
           <img
             src="/backgrounds/theory-goal-owl-card.png"
             alt=""
@@ -1247,11 +1255,11 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
             className="hidden h-[28.6rem] w-full select-none rounded-[1.7rem] object-cover object-center dark:block"
           />
           <div className="pointer-events-none absolute inset-x-[8%] top-[10%] z-10 flex flex-col items-center text-center">
-            <h3 className="max-w-[18rem] font-display text-xl font-black leading-tight text-purple-900 drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)] dark:text-purple-100 dark:drop-shadow-[0_2px_8px_rgba(33,16,52,0.9)]">{layoutCopy.goalTitle}</h3>
-            <p className="mt-2 max-w-[19rem] font-body text-xs font-bold leading-5 text-purple-700 drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)] dark:text-purple-200 dark:drop-shadow-[0_2px_8px_rgba(33,16,52,0.9)]">{layoutCopy.goalBody}</p>
+            <h3 className="max-w-[18rem] font-body text-xl font-black leading-tight text-purple-700 drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)] dark:text-purple-200 dark:drop-shadow-[0_2px_8px_rgba(33,16,52,0.9)]">{layoutCopy.goalTitle}</h3>
+            <p className="mt-2 max-w-[19rem] font-body text-xs font-extrabold leading-5 text-purple-700 drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)] dark:text-purple-200 dark:drop-shadow-[0_2px_8px_rgba(33,16,52,0.9)]">{layoutCopy.goalBody}</p>
             <div className="-mt-1 flex -translate-x-9 items-center justify-center gap-0.5">
               <img src="/backgrounds/theory-goal-progress-star.png" alt="" draggable={false} className="h-[4.35rem] w-[4.35rem] translate-x-2 select-none object-contain" />
-              <span className="font-display text-lg font-black leading-none text-purple-900 drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)] dark:text-purple-100 dark:drop-shadow-[0_2px_8px_rgba(33,16,52,0.9)]">{goalProgressLabel}</span>
+              <span className="font-body text-lg font-black leading-none text-purple-700 drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)] dark:text-purple-200 dark:drop-shadow-[0_2px_8px_rgba(33,16,52,0.9)]">{goalProgressLabel}</span>
             </div>
             <div className="-mt-3 h-2.5 w-full max-w-[18rem] overflow-hidden rounded-full bg-purple-100/80 dark:bg-[#26114a]/85">
               <div className="h-full rounded-full bg-gradient-to-r from-[#B54EFF] to-[#D879FF] dark:from-[#7D2BCC] dark:to-[#B747E7]" style={{ width: `${progressPercent}%` }} />
@@ -1259,22 +1267,6 @@ export default function TheoryLessonView({ content, fallbackTitle, lang = 'ru' }
           </div>
         </section>
         </aside>
-      </div>
-      <div className="pointer-events-none absolute bottom-0 right-0 z-30 hidden h-[32.4rem] w-[33.5rem] translate-x-[3.25rem] translate-y-[6.75rem] overflow-hidden xl:block dark:hidden 2xl:h-[35.7rem] 2xl:w-[37rem] 2xl:translate-x-[3.75rem] 2xl:translate-y-[7.25rem]">
-        <img
-          src="/backgrounds/theory-bottom-cloud-books.png"
-          alt=""
-          draggable={false}
-          className="absolute bottom-[-1.4rem] right-0 h-[33.5rem] w-[33.5rem] select-none object-contain 2xl:h-[37rem] 2xl:w-[37rem]"
-        />
-      </div>
-      <div className="pointer-events-none absolute bottom-0 right-0 z-30 hidden h-[32.4rem] w-[33.5rem] translate-x-[3.25rem] translate-y-[6.75rem] overflow-hidden dark:xl:block 2xl:h-[35.7rem] 2xl:w-[37rem] 2xl:translate-x-[3.75rem] 2xl:translate-y-[7.25rem]">
-        <img
-          src="/backgrounds/theory-bottom-cloud-books-dark.png"
-          alt=""
-          draggable={false}
-          className="absolute bottom-[-1.4rem] right-0 h-[33.5rem] w-[33.5rem] select-none object-contain 2xl:h-[37rem] 2xl:w-[37rem]"
-        />
       </div>
     </div>
   );

@@ -1,0 +1,65 @@
+.admin-student-directory {
+  --as-ink: #7226bc;
+  --as-muted: #a18ab5;
+  --as-line: #eee3f7;
+  --as-soft: #f5edfc;
+  margin-bottom: 24px;
+  overflow: hidden;
+  border: 1px solid #ffffffed;
+  border-radius: 28px;
+  background: #ffffffcf;
+  color: var(--as-ink);
+  font-family: 'Nunito', sans-serif;
+  box-shadow: 0 10px 32px #9a66c20a;
+}
+.admin-student-directory__scroll { overflow-x: auto; scrollbar-width: thin; }
+.admin-student-directory table { width: 100%; min-width: 820px; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.admin-student-directory th { padding: 19px 24px; border-bottom: 1px solid var(--as-line); background: #f8f2fc99; color: #9333ea; font-family: 'Fredoka', 'Nunito', sans-serif; font-size: 14px; font-weight: 700; line-height: 20px; }
+.admin-student-directory th:nth-child(1) { width: 38%; }
+.admin-student-directory th:nth-child(2), .admin-student-directory th:nth-child(3) { width: 18%; }
+.admin-student-directory th:nth-child(4) { width: 26%; }
+.admin-student-directory td { padding: 20px 24px; border-bottom: 1px solid var(--as-line); vertical-align: middle; }
+.admin-student-directory tbody tr:last-child td { border-bottom: 0; }
+.admin-student-directory tbody tr { transition: background-color 180ms; }
+.admin-student-directory__identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.admin-student-directory__person { min-width: 0; }
+.admin-student-directory__name { overflow-wrap: anywhere; font-size: 14px; font-weight: 800; line-height: 1.4; }
+.admin-student-directory__email { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--as-muted); font-size: 12px; line-height: 1.5; }
+.admin-student-directory__date { margin-top: 3px; color: var(--as-muted); font-size: 11px; line-height: 1.4; }
+.admin-student-directory__status { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; width: 136px; max-width: 100%; padding: 7px 12px; border: 1px solid transparent; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.admin-student-directory__status i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.admin-student-directory__status[data-tone='active'] { border-color: #cfede0; background: #eaf8f1; color: #398768; }
+.admin-student-directory__status[data-tone='pending'] { border-color: #f2e4c5; background: #fcf5e7; color: #af8539; }
+.admin-student-directory__status[data-tone='unpaid'] { border-color: #f1dce6; background: #fbedf3; color: #b46a87; }
+.admin-student-directory__actions { display: flex; align-items: center; gap: 8px; }
+.admin-student-directory button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-height: 36px; border-radius: 999px; font: 700 12px/1.4 'Nunito', sans-serif; cursor: pointer; transition: background-color 180ms, color 180ms, box-shadow 180ms; }
+.admin-student-directory button:focus-visible { outline: 3px solid #bd8fe6; outline-offset: 3px; }
+.admin-student-directory button:disabled { opacity: .55; cursor: wait; }
+.admin-student-directory__access-button { width: 132px; padding: 8px 12px; border: 1px solid transparent; background: #a56be0; color: #fff; }
+.admin-student-directory__access-button[data-access='true'] { border-color: #e7d7f5; background: var(--as-soft); color: var(--as-ink); }
+.admin-student-directory__delete { width: 36px; padding: 0; border: 1px solid #e7d7f5; background: var(--as-soft); color: #a17cbe; }
+.admin-student-directory__empty { padding: 60px 24px; text-align: center; }
+.admin-student-directory__empty p { margin-bottom: 6px; font-size: 20px; font-weight: 800; }
+.admin-student-directory__empty span { color: var(--as-muted); font-size: 14px; }
+html.dark .admin-student-directory { --as-ink: #e6cdff; --as-muted: #ac91c0; --as-line: rgba(195, 158, 235, .17); --as-soft: rgba(83, 55, 113, .38); border-color: rgba(195, 158, 235, .17); background: rgba(28, 15, 48, .6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 2px 12px rgba(6, 1, 18, .1); }
+html.dark .admin-student-directory th { background: transparent; color: #e9d5ff; }
+html.dark .admin-student-directory__status[data-tone='active'] { border-color: #80c7aa26; background: #244339; color: #a1d6bd; }
+html.dark .admin-student-directory__status[data-tone='pending'] { border-color: #d5b67526; background: #443a2c; color: #dfc38b; }
+html.dark .admin-student-directory__status[data-tone='unpaid'] { border-color: #d89ab726; background: #452b40; color: #dea4bf; }
+html.dark .admin-student-directory__access-button[data-access='true'], html.dark .admin-student-directory__delete { border-color: #76518f66; }
+html.dark .admin-student-directory__delete { color: #c1a0da; }
+@media (hover: hover) {
+  .admin-student-directory tbody tr:hover { background: #f6eefb66; }
+  .admin-student-directory__access-button:hover:not(:disabled) { background: #9559d0; }
+  .admin-student-directory__access-button[data-access='true']:hover:not(:disabled) { background: #ecdcf8; }
+  .admin-student-directory__delete:hover:not(:disabled) { background: #f8e3ec; color: #b45d82; }
+  html.dark .admin-student-directory tbody tr:hover { background: #a471cd0d; }
+  html.dark .admin-student-directory__access-button[data-access='true']:hover:not(:disabled) { background: #4c3063; }
+  html.dark .admin-student-directory__delete:hover:not(:disabled) { background: #553047; color: #f0b5d0; }
+}
+@media (max-width: 900px) {
+  .admin-student-directory th, .admin-student-directory td { padding-left: 18px; padding-right: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-student-directory tbody tr, .admin-student-directory button { transition: none; }
+}

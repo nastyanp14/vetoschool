@@ -1,0 +1,32 @@
+.admin-student-overview {
+  --ao-ink: #7226bc;
+  --ao-muted: #a18ab5;
+  --ao-soft: #f5edfc;
+  padding: 24px;
+  border: 1px solid #ffffffed;
+  border-radius: 28px;
+  background: #ffffffcf;
+  color: var(--ao-ink);
+  font-family: 'Nunito', sans-serif;
+  box-shadow: 0 10px 32px #9a66c20a;
+}
+.admin-student-overview__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.admin-student-overview__title { display: flex; align-items: center; gap: 0; margin: 0; font-size: 22px; font-weight: 800; line-height: 1.4; }
+.admin-student-overview__sticker { flex: none; align-self: center; width: 52px; height: 35px; margin-right: -5px; object-fit: contain; transform: translateY(-1px); }
+.admin-student-overview__metric { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.admin-student-overview__label { font-size: 14px; font-weight: 700; line-height: 1.5; }
+.admin-student-overview__value { flex: none; font-family: 'Fredoka', 'Nunito', sans-serif; font-size: 32px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.admin-student-overview__track { height: 14px; overflow: hidden; border-radius: 999px; background: var(--ao-soft); }
+.admin-student-overview__fill { height: 100%; border-radius: inherit; background: #a56be0; transition: width 350ms ease; }
+.admin-student-overview__caption { margin: 12px 0 0; color: var(--ao-muted); font-size: 12px; line-height: 1.6; }
+.admin-student-overview__caption strong { color: var(--ao-ink); font-weight: 800; }
+html.dark .admin-student-overview { --ao-ink: #e6cdff; --ao-muted: #ac91c0; --ao-soft: rgba(83, 55, 113, .38); border-color: rgba(195, 158, 235, .17); background: rgba(28, 15, 48, .6); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 2px 12px rgba(6, 1, 18, .1); }
+@media (max-width: 480px) {
+  .admin-student-overview { padding: 20px; border-radius: 24px; }
+  .admin-student-overview__header { flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .admin-student-overview__title { font-size: 20px; }
+  .admin-student-overview__value { font-size: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-student-overview__fill { transition: none; }
+}

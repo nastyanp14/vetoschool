@@ -1,5 +1,6 @@
+import { UserPortrait } from './UserPortrait';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Check, ChevronDown, LockKeyhole } from 'lucide-react';
 import { Lang, t, type TranslationKey } from '../lib/i18n';
 import {
@@ -16,6 +17,7 @@ interface Props {
   lang: Lang;
   userName?: string;
   onChange?: () => void;
+  starBalance?: number;
 }
 
 const shopAssets = {
@@ -176,20 +178,14 @@ function AvatarVisual({ avatar, className = '' }: { avatar: AvatarDef; className
 }
 
 function InitialAvatar({ name, className = 'h-16 w-16 text-2xl' }: { name: string; className?: string }) {
-  const initial = Array.from(name.trim())[0]?.toUpperCase() || 'V';
-
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex select-none items-center justify-center rounded-full bg-gradient-to-br from-pink-300 via-fuchsia-300 to-purple-300 font-display font-black leading-none text-white ${className}`}
-    >
-      {initial}
-    </span>
-  );
+  return <UserPortrait name={name} size={64} className={className} />;
 }
 
-export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetoschool', onChange }: Props) {
+export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetoschool', onChange, starBalance }: Props) {
   const [balance, setBalance] = useState(0);
+  useEffect(() => {
+    if (starBalance !== undefined) setBalance(starBalance);
+  }, [starBalance]);
   const [equipped, setEquipped] = useState<string | null>(null);
   const [owned, setOwned] = useState<string[]>([]);
   const [filter, setFilter] = useState<Rarity | 'all'>('all');
@@ -197,6 +193,7 @@ export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetosc
   const [sortOpen, setSortOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const avatarGridRef = useRef<HTMLDivElement | null>(null);
+  const reduceMotion = useReducedMotion();
   const copy = shopCopy(lang);
 
   const refresh = useCallback(async () => {
@@ -320,10 +317,10 @@ export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetosc
                         aria-pressed={active}
                         data-active={active ? 'true' : undefined}
                         onClick={() => handleFilterSelect(r)}
-                        className={`shop-filter-pill relative inline-flex h-11 shrink-0 items-center gap-2 overflow-hidden rounded-full px-4 font-display text-sm font-black transition ${
+                        className={`shop-filter-pill relative inline-flex h-11 shrink-0 items-center gap-2 overflow-hidden rounded-full px-4 font-display text-sm font-black transition-all duration-300 motion-reduce:transition-none ${
                           active
                             ? `shop-filter-pill--active ${avatarActionButtonClass} text-white shadow-lg`
-                            : 'border border-purple-50 bg-white text-purple-500 shadow-sm hover:bg-pink-50 dark:border-purple-400/20 dark:bg-[#211331] dark:text-purple-100 dark:shadow-none dark:hover:bg-white/10 dark:hover:text-pink-100'
+                            : 'shop-filter-pill--inactive border border-transparent bg-white text-purple-700 shadow-sm dark:bg-[#211331] dark:text-purple-50 dark:shadow-none'
                         }`}
                       >
                         {active && <span className="shop-filter-pill__active-bg" aria-hidden="true" />}
@@ -345,7 +342,7 @@ export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetosc
                   <button
                     type="button"
                     onClick={() => setSortOpen(open => !open)}
-                    className="group inline-flex h-11 w-full items-center justify-between gap-3 rounded-full border border-white/85 bg-white/88 px-4 font-display text-sm font-black text-purple-500 shadow-[0_12px_26px_rgba(168,85,247,0.14)] ring-1 ring-purple-100/60 backdrop-blur transition hover:-translate-y-0.5 hover:bg-white hover:text-purple-700 hover:shadow-[0_16px_32px_rgba(168,85,247,0.2)] dark:border-purple-400/20 dark:bg-[#211331] dark:text-purple-100 dark:shadow-none dark:ring-white/10 dark:hover:bg-white/10 dark:hover:text-pink-100"
+                    className="group inline-flex h-11 w-full items-center justify-between gap-3 rounded-full border border-white/85 bg-white/88 px-4 font-display text-sm font-black text-purple-700 shadow-[0_12px_26px_rgba(168,85,247,0.14)] ring-1 ring-purple-100/60 backdrop-blur transition hover:-translate-y-0.5 hover:bg-white hover:text-purple-700 hover:shadow-[0_16px_32px_rgba(168,85,247,0.2)] dark:border-purple-400/20 dark:bg-[#211331] dark:text-purple-50 dark:shadow-none dark:ring-white/10 dark:hover:bg-white/10 dark:hover:text-purple-50"
                     aria-haspopup="listbox"
                     aria-expanded={sortOpen}
                     aria-label={copy.sortNewest}
@@ -375,10 +372,10 @@ export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetosc
                               aria-selected={active}
                               data-active={active ? 'true' : undefined}
                               onClick={() => handleSortSelect(option.value)}
-                              className={`relative flex h-10 w-full items-center justify-between gap-3 overflow-hidden rounded-[1rem] px-3 text-left font-display text-sm font-black transition ${
+                              className={`relative flex h-10 w-full items-center justify-between gap-3 overflow-hidden rounded-full px-3 text-left font-display text-sm font-black transition ${
                                 active
                                   ? `shop-sort-option--active ${avatarActionButtonClass} text-white shadow-md`
-                                  : 'text-purple-500 hover:bg-pink-50 hover:text-purple-700 dark:text-purple-100 dark:hover:bg-white/10 dark:hover:text-pink-100'
+                                  : 'shop-sort-option--inactive text-purple-700 dark:text-purple-50'
                               }`}
                             >
                               {active && <span className="shop-sort-option__active-bg" aria-hidden="true" />}
@@ -393,64 +390,73 @@ export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetosc
                 </div>
               </div>
 
-              <div ref={avatarGridRef} className="scroll-mt-28 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-                {visibleAvatars.map(a => {
-                  const isOwned = owned.includes(a.id);
-                  const isEquipped = equipped === a.id;
-                  const canAfford = balance >= a.cost;
-                  const styles = rarityStyles[a.rarity];
-                  const avatarGlowClass = a.rarity === 'common' ? '' : `shop-avatar-glow shop-avatar-glow--${a.rarity}`;
-                  const avatarImageClass = a.rarity === 'common' ? '' : `shop-avatar-image shop-avatar-image--${a.rarity}`;
-                  return (
-                    <motion.div
-                      key={a.id}
-                      layout
-                      initial={{ opacity: 0, scale: 0.94 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="shop-card group relative flex min-h-[16rem] flex-col items-center overflow-hidden rounded-[1.35rem] border border-purple-50 px-3 pb-3 pt-4 text-center shadow-lg shadow-purple-100/45 transition hover:-translate-y-1 dark:shadow-none"
-                    >
-                      <div className="shop-avatar-visual relative mb-3 flex h-36 w-36 shrink-0 items-center justify-center overflow-visible drop-shadow-[0_14px_20px_rgba(126,34,206,0.16)]">
-                        <AvatarVisual avatar={a} className={`relative z-10 h-full w-full ${avatarImageClass}`} />
-                        {avatarGlowClass && <span className={avatarGlowClass} aria-hidden="true" />}
-                      </div>
-                      <div className={`font-display text-base font-black ${styles.text}`}>
-                        {t(lang, rarityLabelKeys[a.rarity])}
-                      </div>
-                      <div className={`relative mb-3 mt-1 flex w-full items-center justify-center font-display text-xl font-black ${styles.price}`}>
-                        <img src={shopAssets.star} alt="" draggable={false} className="absolute right-[calc(50%+0.95rem)] h-8 w-8 scale-[1.3] rounded-full object-cover" />
-                        <span>{a.cost}</span>
-                      </div>
-                      {isEquipped ? (
-                        <span className="mt-auto inline-flex h-9 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-green-400 to-lime-500 px-3 font-display text-xs font-black text-white shadow-md">
-                          <Check className="h-4 w-4" />
-                          {copy.equipped}
-                        </span>
-                      ) : isOwned ? (
-                        <button
-                          type="button"
-                          onClick={() => handleEquip(a)}
-                          disabled={busy === a.id}
-                          className={`shop-action-button relative mt-auto h-9 w-full overflow-hidden rounded-full px-3 font-display text-xs font-black text-white shadow-md transition hover:shadow-lg disabled:opacity-60 ${avatarActionButtonClass}`}
+              <div ref={avatarGridRef} className="scroll-mt-28">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={filter}
+                    initial={{ opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : -20 }}
+                    transition={{ duration: reduceMotion ? 0 : 0.3 }}
+                    className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5"
+                  >
+                    {visibleAvatars.map(a => {
+                      const isOwned = owned.includes(a.id);
+                      const isEquipped = equipped === a.id;
+                      const canAfford = balance >= a.cost;
+                      const styles = rarityStyles[a.rarity];
+                      const avatarGlowClass = a.rarity === 'common' ? '' : `shop-avatar-glow shop-avatar-glow--${a.rarity}`;
+                      const avatarImageClass = a.rarity === 'common' ? '' : `shop-avatar-image shop-avatar-image--${a.rarity}`;
+                      return (
+                        <motion.div
+                          key={a.id}
+                          layout
+                          initial={false}
+                          animate={{ opacity: 1, scale: 1 }}
+                          className="shop-card group relative flex min-h-[16rem] flex-col items-center overflow-hidden rounded-[1.35rem] border border-purple-50 px-3 pb-3 pt-4 text-center shadow-lg shadow-purple-100/45 transition hover:-translate-y-1 dark:shadow-none"
                         >
-                          <span className="shop-action-button__bg" aria-hidden="true" />
-                          <span className="relative z-10">{copy.equip}</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleBuy(a)}
-                          disabled={!canAfford || busy === a.id}
-                          className={`relative mt-auto h-9 w-full overflow-hidden rounded-full px-3 font-display text-xs font-black text-white shadow-md transition disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none ${
-                            canAfford ? `shop-action-button ${avatarActionButtonClass}` : 'bg-gray-200 text-gray-400'
-                          }`}
-                        >
-                          {canAfford && <span className="shop-action-button__bg" aria-hidden="true" />}
-                          <span className="relative z-10">{canAfford ? copy.buy : copy.notEnough}</span>
-                        </button>
-                      )}
-                    </motion.div>
-                  );
-                })}
+                          <div className="shop-avatar-visual relative mb-3 flex h-36 w-36 shrink-0 items-center justify-center overflow-visible drop-shadow-[0_14px_20px_rgba(126,34,206,0.16)]">
+                            <AvatarVisual avatar={a} className={`relative z-10 h-full w-full ${avatarImageClass}`} />
+                            {avatarGlowClass && <span className={avatarGlowClass} aria-hidden="true" />}
+                          </div>
+                          <div className={`font-display text-base font-black ${styles.text}`}>
+                            {t(lang, rarityLabelKeys[a.rarity])}
+                          </div>
+                          <div className={`relative mb-3 mt-1 flex w-full items-center justify-center font-display text-xl font-black ${styles.price}`}>
+                            <img src={shopAssets.star} alt="" draggable={false} className="absolute right-[calc(50%+0.95rem)] h-8 w-8 scale-[1.3] rounded-full object-cover" />
+                            <span>{a.cost}</span>
+                          </div>
+                          {isEquipped ? (
+                            <span className="mt-auto inline-flex h-9 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-green-400 to-lime-500 px-3 font-display text-xs font-black text-white shadow-md">
+                              <Check className="h-4 w-4" />
+                              {copy.equipped}
+                            </span>
+                          ) : isOwned ? (
+                            <button
+                              type="button"
+                              onClick={() => handleEquip(a)}
+                              disabled={busy === a.id}
+                              className="trial-booking-start-button shop-button-static-gradient relative mt-auto h-9 w-full overflow-hidden rounded-full px-3 font-display text-xs font-black text-white disabled:opacity-60"
+                            >
+                              <span className="relative z-10">{copy.equip}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleBuy(a)}
+                              disabled={!canAfford || busy === a.id}
+                              className={`relative mt-auto h-9 w-full overflow-hidden rounded-full px-3 font-display text-xs font-black text-white disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400 disabled:shadow-none ${
+                                canAfford ? 'trial-booking-start-button button-auto-animate' : 'bg-gray-200 text-gray-400'
+                              }`}
+                            >
+                              <span className="relative z-10">{canAfford ? copy.buy : copy.notEnough}</span>
+                            </button>
+                          )}
+                        </motion.div>
+                      );
+                    })}
+                  </motion.div>
+                </AnimatePresence>
               </div>
             </section>
           </main>
@@ -490,9 +496,8 @@ export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetosc
                   type="button"
                   onClick={handleUnequip}
                   disabled={busy === 'unequip'}
-                  className={`shop-action-button relative mt-4 h-10 w-full overflow-hidden rounded-full font-display text-sm font-black text-white shadow-lg shadow-purple-200 transition hover:opacity-90 disabled:opacity-60 dark:shadow-purple-950/30 ${avatarActionButtonClass}`}
+                  className="trial-booking-start-button shop-button-static-gradient relative mt-4 h-10 w-full overflow-hidden rounded-full font-display text-sm font-black text-white disabled:opacity-60"
                 >
-                  <span className="shop-action-button__bg" aria-hidden="true" />
                   <span className="relative z-10">{copy.remove}</span>
                 </button>
               )}
@@ -507,10 +512,10 @@ export default function AvatarShop({ userId, hasAccess, lang, userName = 'Vetosc
                 <button
                   type="button"
                   onClick={handleShowNewItems}
-                  className="-ml-1 mt-5 inline-flex h-8 items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-400 to-purple-500 px-3.5 font-display text-[11px] font-black text-white shadow-lg shadow-pink-100 transition hover:opacity-90 dark:shadow-purple-950/30"
+                  className="trial-booking-start-button shop-button-static-gradient relative -ml-1 mt-5 inline-flex h-8 items-center gap-1.5 overflow-hidden rounded-full px-3.5 font-display text-[11px] font-black text-white"
                 >
-                  <img src={shopAssets.newsGift} alt="" draggable={false} className="h-3.5 w-3.5 scale-[1.95] select-none object-contain" />
-                  {copy.newsAction}
+                  <img src={shopAssets.newsGift} alt="" draggable={false} className="relative z-10 h-3.5 w-3.5 scale-[1.95] select-none object-contain" />
+                  <span className="relative z-10">{copy.newsAction}</span>
                 </button>
               </div>
             </section>
@@ -540,8 +545,7 @@ export function StarCelebration({ amount, onDone, lang }: { amount: number; onDo
   return (
     <AnimatePresence>
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[60] flex items-center justify-center"
-        style={{ background: 'rgba(20,5,40,0.75)', backdropFilter: 'blur(8px)' }}
+        className="app-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center"
         onClick={onDone}>
         {sparks.map((_, i) => {
           const angle = (i / sparks.length) * Math.PI * 2;

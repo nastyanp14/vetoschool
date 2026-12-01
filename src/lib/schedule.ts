@@ -14,9 +14,12 @@ export interface ScheduleSlot {
   status?: string | null;
   groupId?: string | null;
   teacherId?: string | null;
+  teacherName?: string | null;
   durationMinutes?: number | null;
   room?: string | null;
   onlineUrl?: string | null;
+  attendanceStatus?: string | null;
+  attendanceUpdatedAt?: string | null;
 }
 
 type ScheduleRow = {
@@ -52,7 +55,7 @@ export function getStudentSchedule(userId: string): ScheduleSlot[] {
   return cacheGet<ScheduleSlot[]>(key(userId)) ?? [];
 }
 
-export async function loadStudentSchedule(userId: string, options: { force?: boolean } = {}): Promise<ScheduleSlot[]> {
+export async function loadStudentSchedule(userId: string, options: { force?: boolean; throwOnError?: boolean } = {}): Promise<ScheduleSlot[]> {
   return cachedQuery(`postgrest:schedule:${userId}`, 60_000, async () => {
     const { data: memberships, error: membershipError } = await (supabase as any)
       .from('student_group_members')
@@ -63,8 +66,14 @@ export async function loadStudentSchedule(userId: string, options: { force?: boo
     const query = groupIds.length
       ? (supabase as any).from('schedules').select(SCHEDULE_COLUMNS).or(`user_id.eq.${userId},group_id.in.(${groupIds.join(',')})`).order('position', { ascending: true }).limit(QUERY_LIMITS.userList)
       : (supabase as any).from('schedules').select(SCHEDULE_COLUMNS).eq('user_id', userId).order('position', { ascending: true }).limit(QUERY_LIMITS.userList);
-    const { data, error } = await query;
-    if (error) { console.error(error); return []; }
+    const [{ data, error }, attendance, teacherNames] = await Promise.all([
+      query,
+      supabase.from('lesson_attendance').select('lesson_id,status,updated_at').eq('student_id', userId).limit(QUERY_LIMITS.userList),
+      (supabase as any).rpc('student_schedule_teacher_names', { _student_id: userId }),
+    ]);
+    if (error) throw error;
+    const attendanceByLesson = new Map((attendance.error ? [] : attendance.data || []).map(row => [row.lesson_id, row]));
+    const teacherNameBySchedule = new Map<string, string | null>((teacherNames.error ? [] : teacherNames.data || []).map((row: { schedule_id: string; teacher_name: string | null }) => [row.schedule_id, row.teacher_name]));
     const uniqueRows = Array.from(new Map(((data || []) as ScheduleRow[]).map(row => [row.id, row])).values());
     const slots: ScheduleSlot[] = uniqueRows.map(r => ({
       id: r.id,
@@ -77,42 +86,51 @@ export async function loadStudentSchedule(userId: string, options: { force?: boo
       status: r.lesson_status ?? null,
       groupId: r.group_id ?? null,
       teacherId: r.teacher_id ?? null,
+      teacherName: teacherNameBySchedule.get(r.id) ?? null,
       durationMinutes: r.duration_minutes ?? null,
       room: r.room ?? null,
       onlineUrl: r.online_url ?? null,
+      attendanceStatus: attendanceByLesson.get(r.id)?.status ?? null,
+      attendanceUpdatedAt: attendanceByLesson.get(r.id)?.updated_at ?? null,
     })).sort((a, b) => scheduleSlotTimeValue(a) - scheduleSlotTimeValue(b));
     cacheSet(key(userId), slots);
     return slots;
-  }, { force: options.force });
+  }, { force: options.force }).catch(error => {
+    if (options.throwOnError) throw error;
+    console.error(error);
+    return [];
+  });
 }
 
-export async function saveStudentSchedule(userId: string, slots: ScheduleSlot[]): Promise<void> {
+export async function saveStudentSchedule(userId: string, slots: ScheduleSlot[], editedIds?: ReadonlySet<string>): Promise<ScheduleSlot[]> {
   const before = getStudentSchedule(userId);
   const personalSlots = slots.filter(slot => !slot.groupId);
-  const retainedIds = personalSlots.map(slot => slot.id);
-  let deleteQuery = supabase.from('schedules').delete().eq('user_id', userId);
-  if (retainedIds.length) deleteQuery = deleteQuery.not('id', 'in', `(${retainedIds.join(',')})`);
-  const { error: deleteError } = await deleteQuery;
-  if (deleteError) throw deleteError;
-  if (personalSlots.length) {
-    const rows = personalSlots.map((s, i) => ({
-      id: s.id,
-      user_id: userId, day: s.day, time: s.time, topic: s.topic, position: i,
-      is_conducted: !!s.isConducted,
-      source_lesson_id: s.sourceLessonId || null,
-      scheduled_date: s.date || null,
-      lesson_status: s.status || 'scheduled',
-      teacher_id: s.teacherId || null,
-      duration_minutes: s.durationMinutes || null,
-      room: s.room || null,
-      online_url: s.onlineUrl || null,
-    }));
+  if (!editedIds) {
+    const retainedIds = personalSlots.map(slot => slot.id);
+    let deleteQuery = supabase.from('schedules').delete().eq('user_id', userId).is('group_id', null);
+    if (retainedIds.length) deleteQuery = deleteQuery.not('id', 'in', `(${retainedIds.join(',')})`);
+    const { error: deleteError } = await deleteQuery;
+    if (deleteError) throw deleteError;
+  }
+  const rows = personalSlots.map((s, i) => ({
+    id: s.id,
+    user_id: userId, day: s.day, time: s.time, topic: s.topic, position: i,
+    is_conducted: !!s.isConducted,
+    source_lesson_id: s.sourceLessonId || null,
+    scheduled_date: s.date || null,
+    lesson_status: s.status || 'scheduled',
+    teacher_id: s.teacherId || null,
+    duration_minutes: s.durationMinutes || null,
+    room: s.room || null,
+    online_url: s.onlineUrl || null,
+  })).filter(row => !editedIds || editedIds.has(row.id));
+  if (rows.length) {
     const { error } = await supabase.from('schedules').upsert(rows as never, { onConflict: 'id' });
     if (error) throw error;
   }
   await notifyScheduleSaved(userId, before, slots);
   invalidateQueryCache(`postgrest:schedule:${userId}`);
-  await loadStudentSchedule(userId, { force: true });
+  return loadStudentSchedule(userId, { force: true, throwOnError: true });
 }
 
 export async function setSlotConducted(slotId: string, value: boolean, studentId?: string): Promise<void> {

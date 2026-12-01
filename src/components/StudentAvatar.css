@@ -1,0 +1,161 @@
+.student-avatar__trigger,
+.student-avatar__dialog {
+  --avatar-ink: #7226bc;
+  --avatar-border: rgba(160, 108, 218, 0.28);
+  --avatar-hover: #f0e2ff;
+  --avatar-surface: rgba(255, 255, 255, 0.8);
+  --avatar-focus: #8735d5;
+  color: var(--avatar-ink);
+  font-family: 'Nunito', sans-serif;
+}
+
+.student-avatar__trigger,
+.student-avatar__portrait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #c084fc, #8b5cf6);
+  color: white;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-weight: 900;
+  line-height: 1;
+}
+.student-avatar__trigger {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  font-size: 24px;
+  cursor: zoom-in;
+  transition: box-shadow 180ms, transform 180ms;
+}
+.student-avatar__trigger:hover { transform: scale(1.05); box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.3); }
+.student-avatar__trigger img,
+.student-avatar__portrait img { width: 100%; height: 100%; object-fit: contain; }
+
+.student-avatar__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+}
+.student-avatar__dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 101;
+  transform: translate(-50%, -50%);
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 32px;
+  background: radial-gradient(ellipse at 0 0, #fce7f3, transparent 65%), linear-gradient(145deg, #fff, #f3eaff 65%, #edf3ff);
+  box-shadow: 0 24px 90px rgba(66, 24, 112, 0.25), inset 0 1px 0 white;
+  text-align: center;
+}
+.student-avatar__title {
+  margin: 0 32px 24px;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.student-avatar__close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--avatar-border);
+  border-radius: 50%;
+  background: var(--avatar-surface);
+  transition: background-color 180ms;
+}
+.student-avatar__stage { position: relative; display: grid; place-items: center; }
+.student-avatar__portrait {
+  width: min(280px, 100%);
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  box-shadow: 0 12px 36px rgba(153, 83, 209, 0.2);
+  font-size: 112px;
+}
+.student-avatar__name {
+  margin: 20px 0 24px;
+  overflow-wrap: anywhere;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.student-avatar__actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+.student-avatar__button {
+  min-height: 44px;
+  padding: 11px 20px;
+  border: 1px solid var(--avatar-border);
+  border-radius: 999px;
+  background: var(--avatar-surface);
+  font-size: 14px;
+  font-weight: 800;
+  transition: background-color 180ms, box-shadow 180ms, filter 180ms;
+}
+.student-avatar__close:hover,
+.student-avatar__button:hover { background: var(--avatar-hover); }
+.student-avatar__button--primary {
+  -webkit-appearance: none;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  padding: 12px 21px;
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(133, 73, 236, 0.28);
+  transition: filter 200ms;
+}
+.student-avatar__button--primary,
+.student-avatar__button--primary:hover { background: linear-gradient(90deg, #b54df2, #9742f5, #7040ed); }
+.student-avatar__button--primary:hover { filter: brightness(1.08); }
+.student-avatar__trigger:focus-visible,
+.student-avatar__dialog button:focus-visible { outline: 3px solid var(--avatar-focus); outline-offset: 3px; }
+
+html.dark .student-avatar__trigger,
+html.dark .student-avatar__dialog {
+  --avatar-ink: #f3e8ff;
+  --avatar-border: rgba(168, 85, 247, 0.28);
+  --avatar-hover: #311858;
+  --avatar-surface: #251143;
+  --avatar-focus: #d5acff;
+}
+
+html.dark .student-avatar__dialog {
+  border-color: var(--avatar-border);
+  background: radial-gradient(ellipse at 50% 0, rgba(124, 58, 237, 0.18), transparent 65%), linear-gradient(145deg, #241042, #1b0c2f 65%, #15082e);
+  box-shadow: 0 24px 90px rgba(6, 1, 18, 0.5), inset 0 1px 0 rgba(216, 180, 254, 0.08);
+}
+html.dark .student-avatar__portrait {
+  box-shadow: 0 12px 36px rgba(124, 58, 237, 0.24);
+}
+
+@media (max-width: 479px) {
+  .student-avatar__dialog { padding: 28px 20px 24px; border-radius: 28px; }
+  .student-avatar__title { font-size: 24px; }
+  .student-avatar__portrait { width: min(240px, 100%); }
+  .student-avatar__actions { flex-direction: column-reverse; }
+}
+@media (max-height: 620px) {
+  .student-avatar__portrait { width: min(200px, 100%); font-size: 80px; }
+  .student-avatar__title { margin-bottom: 16px; }
+  .student-avatar__name { margin-block: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .student-avatar__overlay[data-state='open'] { animation: student-avatar-fade-in 180ms ease-out; }
+  .student-avatar__dialog[data-state='open'] { animation: student-avatar-fade-in 200ms ease-out; }
+  @keyframes student-avatar-fade-in { from { opacity: 0; } to { opacity: 1; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .student-avatar__trigger,
+  .student-avatar__dialog button { transition: none; }
+}

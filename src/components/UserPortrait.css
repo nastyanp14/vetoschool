@@ -1,0 +1,30 @@
+.user-portrait.user-portrait {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #c084fc, #8b5cf6);
+  color: #fff;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  user-select: none;
+}
+.user-portrait > .user-portrait__initial {
+  font: inherit;
+  color: inherit;
+  line-height: 1;
+}
+.user-portrait.user-portrait > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+}
+.user-portrait.user-portrait > img[data-photo='true'] { object-fit: cover; }

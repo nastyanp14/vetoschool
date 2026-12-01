@@ -1,0 +1,169 @@
+.admin-subscriptions {
+  --su-ink: #7226bc;
+  --su-muted: #9b83af;
+  --su-line: #eee3f7;
+  --su-soft: #f5edfc;
+  --su-surface: #ffffffd9;
+  --su-accent: #a56be0;
+  min-width: 0;
+  color: var(--su-ink);
+  font: 600 14px/1.5 'Nunito', sans-serif;
+}
+.admin-subscriptions :is(button, input) { font-family: inherit; }
+.admin-subscriptions button { cursor: pointer; transition: background-color 180ms, color 180ms, border-color 180ms; }
+.admin-subscriptions button:focus-visible { outline: 3px solid #bd8fe6; outline-offset: 3px; }
+.admin-subscriptions__toolbar, .admin-subscriptions__card, .admin-subscriptions__empty { border: 1px solid #ffffffed; border-radius: 28px; background: var(--su-surface); box-shadow: 0 10px 32px #9a66c20a; }
+.admin-subscriptions__toolbar { margin-bottom: 24px; padding: 22px 24px; }
+.admin-subscriptions__search-row { display: flex; align-items: center; gap: 16px; }
+.admin-subscriptions__search { --su-muted: #a18ab5; display: flex; align-items: center; flex: 1; gap: 12px; height: 48px; min-width: 0; padding: 0 16px; border-radius: 999px; color: var(--su-muted); }
+.admin-subscriptions__search.glass { border-color: #dfc8f1; }
+.admin-subscriptions__search > svg { flex: none; }
+.admin-subscriptions__search input { min-width: 0; width: 100%; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--su-ink); font-size: 14px; font-weight: 600; }
+.admin-subscriptions__search input::placeholder { color: var(--su-muted); opacity: 1; }
+.admin-subscriptions__search input::-webkit-search-cancel-button { display: none; }
+.admin-subscriptions__search:focus-within { border-color: #b586df; box-shadow: 0 0 0 2px #a56be033; }
+.admin-subscriptions__search button { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; color: var(--su-ink); }
+.admin-subscriptions__refresh { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 9px; min-height: 46px; padding: 10px 20px; border: 1px solid transparent; border-radius: 999px; background: var(--su-accent); color: #fff; font-size: 12px; font-weight: 800; }
+.admin-subscriptions__refresh:disabled { opacity: .65; cursor: wait; }
+.admin-subscriptions__filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.admin-subscriptions__field { min-width: 0; }
+.admin-subscriptions__field > span { display: block; margin: 0 0 7px 4px; color: var(--su-muted); font-size: 11px; font-weight: 700; }
+.admin-subscriptions .admin-subscriptions__select { height: 44px; padding: 10px 14px; border: 1px solid var(--su-line); border-radius: 999px; background: transparent; color: var(--su-ink); font-size: 13px; font-weight: 700; box-shadow: none; }
+.admin-subscriptions .admin-subscriptions__select:is(:focus, [data-state='open']) { outline: none; border-color: #b586df; background: var(--su-soft); box-shadow: 0 0 0 2px #a56be026; }
+.admin-subscriptions__select > span { text-align: left; }
+.admin-subscriptions__select > svg { flex: none; margin-left: 8px; }
+.admin-subscriptions__options[role='listbox'] { border: 1px solid #e7d7f5; border-radius: 18px; background: #fffaff; color: #7226bc; font-family: 'Nunito', sans-serif; box-shadow: 0 12px 40px #7226bc1a; }
+.admin-subscriptions__options [role='option'] { margin: 2px 0; padding-top: 10px; padding-bottom: 10px; border-radius: 999px; color: inherit; font: 700 13px/20px 'Nunito', sans-serif; }
+.admin-subscriptions__options [role='option']:focus { background: #f0e4fa; color: #7226bc; }
+.admin-subscriptions__results { display: flex; align-items: center; justify-content: flex-end; margin-bottom: 18px; padding: 0 5px; font-size: 12px; }
+.admin-subscriptions__results button { display: inline-flex; align-items: center; gap: 5px; color: var(--su-ink); font-size: 12px; }
+.admin-subscriptions__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.admin-subscriptions__card { min-width: 0; overflow: hidden; padding: 22px 24px 0; }
+.admin-subscriptions__card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.admin-subscriptions__identity { display: flex; align-items: center; flex: 1; gap: 11px; min-width: 0; }
+.admin-subscriptions__identity > div:last-child { min-width: 0; }
+.admin-subscriptions__identity h3 { margin: 0; overflow-wrap: anywhere; color: var(--su-ink); font-size: 15px; font-weight: 800; line-height: 1.4; }
+.admin-subscriptions__identity p { margin: 3px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--su-muted); font-size: 11px; }
+.admin-subscriptions__status { display: inline-flex; align-items: center; flex: none; gap: 6px; max-width: 45%; padding: 7px 10px; border: 1px solid #f2e4c5; border-radius: 999px; background: #fcf5e7; color: #a6813d; font-size: 10px; font-weight: 800; line-height: 1.4; }
+.admin-subscriptions__status i { width: 5px; height: 5px; flex: none; border-radius: 50%; background: currentColor; }
+.admin-subscriptions__status:is([data-status='active'], [data-status='trial']) { border-color: #cfede0; background: #eaf8f1; color: #398768; }
+.admin-subscriptions__status[data-status='manual_access'] { border-color: #e4d8f4; background: #f3edfb; color: #9970bd; }
+.admin-subscriptions__status[data-status='payment_failed'] { border-color: #f1dce6; background: #fbedf3; color: #b46a87; }
+.admin-subscriptions__status[data-status='cancelled'] { border-color: var(--su-line); background: var(--su-soft); color: var(--su-muted); }
+.admin-subscriptions__details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 24px; margin: 22px 0 16px; padding: 18px; border: 1px solid var(--su-line); border-radius: 20px; background: #faf7fd80; }
+.admin-subscriptions__details > div { min-width: 0; }
+.admin-subscriptions__details dt { margin-bottom: 7px; color: var(--su-muted); font-size: 11px; font-weight: 600; }
+.admin-subscriptions__details dd { margin: 0; color: var(--su-ink); overflow-wrap: anywhere; font-size: 13px; font-weight: 800; }
+.admin-subscriptions__details small { display: block; margin-top: 4px; color: var(--su-muted); font-size: 10px; line-height: 1.5; }
+.admin-subscriptions__details .admin-subscriptions__lessons dd { font: 700 27px/1 'Fredoka', 'Nunito', sans-serif; font-variant-numeric: tabular-nums; }
+.admin-subscriptions__lessons dd > span { color: var(--su-muted); font: 600 13px/1.5 'Nunito', sans-serif; }
+.admin-subscriptions__track { height: 5px; max-width: 140px; margin-top: 9px; overflow: hidden; border-radius: 999px; background: var(--su-line); }
+.admin-subscriptions__track > span { display: block; height: 100%; border-radius: inherit; background: #b280e5; }
+.admin-subscriptions__details .admin-subscriptions__failure, .admin-subscriptions__payment[data-failed='true'] { color: #b96788; }
+.admin-subscriptions__details .admin-subscriptions__warning { color: #af8539; }
+.admin-subscriptions__payment { display: flex; align-items: center; gap: 6px; min-height: 20px; color: var(--su-muted); font-size: 10px; }
+.admin-subscriptions__payment[data-paid='true'] { color: #398768; }
+.admin-subscriptions__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px -24px 0; padding: 14px 24px; border-top: 1px solid var(--su-line); }
+.admin-subscriptions__actions button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 8px 13px; border: 1px solid var(--su-line); border-radius: 999px; background: transparent; color: var(--su-ink); font-size: 11px; font-weight: 700; line-height: 1.4; }
+.admin-subscriptions__actions button:last-child { margin-left: auto; border-color: transparent; background: var(--su-soft); }
+.admin-subscriptions__empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 24px; text-align: center; }
+.admin-subscriptions__empty h3 { font-size: 20px; font-weight: 800; }
+.admin-subscriptions__empty p { color: var(--su-muted); }
+.admin-subscriptions__history { min-width: 0; scroll-margin-top: 100px; margin-bottom: 24px; overflow: hidden; border: 1px solid var(--su-line); border-radius: 28px; background: var(--su-surface); box-shadow: 0 10px 32px #9a66c20a; }
+.subscription-history__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 28px; border-bottom: 1px solid var(--su-line); background: #fff; }
+.subscription-history__header h3 { margin: 0; color: var(--su-ink); font: 700 24px/1.3 'Fredoka', 'Nunito', sans-serif; }
+.subscription-history__close { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--su-muted); }
+.subscription-history__profile { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px; padding: 24px 28px; }
+.subscription-history__identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.subscription-history__identity > div:last-child { min-width: 0; }
+.subscription-history__identity h4 { margin: 0; overflow-wrap: anywhere; font-size: 18px; font-weight: 800; }
+.subscription-history__identity p { margin: 3px 0 0; overflow-wrap: anywhere; color: var(--su-muted); font-size: 12px; }
+.subscription-history__links, .subscription-history__payment-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.subscription-history__links button, .subscription-history__payment-actions button, .subscription-history__ids button { min-height: 36px; padding: 8px 14px; border: 1px solid var(--su-line); border-radius: 999px; background: var(--su-soft); color: var(--su-ink); font-size: 11px; font-weight: 800; line-height: 1.4; }
+.admin-subscriptions__history button:disabled { opacity: .5; cursor: not-allowed; }
+.subscription-history__summary { display: grid; grid-template-columns: .7fr 1.2fr 1fr; gap: 20px; margin: 0 28px; padding: 20px; border: 1px solid var(--su-line); border-radius: 20px; }
+.subscription-history__summary > div { min-width: 0; }
+.subscription-history__summary > div + div { padding-left: 20px; border-left: 1px solid var(--su-line); }
+.subscription-history__summary dt { margin-bottom: 8px; color: var(--su-muted); font-size: 11px; }
+.subscription-history__summary dd { margin: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.subscription-history__summary dd span { color: var(--su-muted); font-weight: 600; }
+.subscription-history__stripe { margin: 18px 28px 24px; color: var(--su-muted); font-size: 12px; }
+.subscription-history__stripe summary { width: fit-content; padding: 4px 0; color: var(--su-ink); font-weight: 700; cursor: pointer; }
+.subscription-history__stripe summary:focus-visible { outline: 3px solid #bd8fe6; outline-offset: 3px; border-radius: 4px; }
+.subscription-history__ids { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.subscription-history__ids > div { min-width: 0; padding: 16px; border: 1px solid var(--su-line); border-radius: 16px; }
+.subscription-history__ids span, .subscription-history__ids code { display: block; }
+.subscription-history__ids code { margin: 7px 0 12px; overflow-wrap: anywhere; color: var(--su-ink); font-size: 11px; }
+.subscription-history__payments { display: grid; gap: 28px; padding: 26px 28px 28px; border-top: 1px solid var(--su-line); }
+.subscription-history__group-title { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; color: var(--su-ink); font-size: 15px; font-weight: 800; }
+.subscription-history__group-title > span { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 999px; background: var(--su-soft); color: var(--su-muted); font-size: 11px; font-weight: 800; }
+.subscription-history__payment-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.subscription-history__payment-card { min-width: 0; padding: 20px; border: 1px solid var(--su-line); border-radius: 22px; background: var(--su-surface); }
+.subscription-history__payment-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.subscription-history__payment-heading strong { color: var(--su-ink); font: 700 23px/1.3 'Fredoka', 'Nunito', sans-serif; font-variant-numeric: tabular-nums; }
+.subscription-history__payment-heading time { color: var(--su-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.subscription-history__plan { margin: 16px 0 4px; color: var(--su-ink); font-size: 13px; font-weight: 800; }
+.subscription-history__meta { margin: 0; color: var(--su-muted); font-size: 11px; }
+.subscription-history__invoice { margin: 12px 0 16px; overflow-wrap: anywhere; color: var(--su-muted); font-size: 10px; line-height: 1.6; }
+.subscription-history__refund { min-width: 0; padding-top: 12px; border-top: 1px solid var(--su-line); color: var(--su-muted); font-size: 11px; overflow-wrap: anywhere; }
+.subscription-history__refund[data-state='full'] { color: var(--su-ink); }
+.subscription-history__refund[data-state='partial'] { color: #af8539; }
+.subscription-history__refund p { margin: 5px 0 0; }
+.subscription-history__payment-actions { margin-top: 14px; }
+.subscription-history__payment-card[data-failed='true'] { border-color: #efdae4; }
+.subscription-history__payment-card[data-failed='true'] .subscription-history__plan { color: #b46a87; }
+.subscription-history__empty { grid-column: 1 / -1; margin: 0; padding: 18px 20px; border: 1px dashed var(--su-line); border-radius: 18px; color: var(--su-muted); font-size: 12px; }
+.admin-subscriptions__form.glass { border: 1px solid var(--su-line); background: #fffaff; }
+.admin-subscriptions__form .input-magic { border: 1px solid var(--su-line); border-radius: 16px; background: var(--su-soft); color: var(--su-ink); font: 600 14px/1.5 'Nunito', sans-serif; box-shadow: none; }
+.admin-subscriptions__form .input-magic:focus { border-color: #b586df; outline: none; box-shadow: 0 0 0 3px #a56be01f; }
+html.dark .admin-subscriptions { --su-ink: #e6cdff; --su-muted: #ac91c0; --su-line: #c39eeb2b; --su-soft: #53377161; --su-surface: #1c0f30b3; }
+html.dark .admin-subscriptions__search { --su-muted: #ac91c0; }
+html.dark .admin-subscriptions :is(.admin-subscriptions__toolbar, .admin-subscriptions__card, .admin-subscriptions__empty) { border-color: var(--su-line); box-shadow: 0 2px 12px #0601121a; }
+html.dark .admin-subscriptions__details { background: #8e5fbd0a; }
+html.dark .admin-subscriptions__status { border-color: #d5b67526; background: #443a2c; color: #dfc38b; }
+html.dark .admin-subscriptions__status:is([data-status='active'], [data-status='trial']) { border-color: #80c7aa26; background: #244339; color: #a1d6bd; }
+html.dark .admin-subscriptions__status[data-status='manual_access'] { border-color: #76518f66; background: #4c3063; color: #c5a2df; }
+html.dark .admin-subscriptions__status[data-status='payment_failed'] { border-color: #d89ab726; background: #452b40; color: #dea4bf; }
+html.dark .admin-subscriptions__status[data-status='cancelled'] { background: var(--su-soft); color: var(--su-muted); }
+html.dark .admin-subscriptions__payment[data-paid='true'] { color: #a1d6bd; }
+html.dark .admin-subscriptions__details .admin-subscriptions__failure, html.dark .admin-subscriptions__payment[data-failed='true'] { color: #dea4bf; }
+html.dark .admin-subscriptions__options { border-color: #76518f66; background: #29173f; color: #e6cdff; }
+html.dark .admin-subscriptions__options [role='option']:focus { background: #4c3063; color: #e6cdff; }
+html.dark .admin-subscriptions__form.glass { background: #29173f; }
+html.dark .subscription-history__header { background: var(--su-surface); }
+html.dark .subscription-history__payment-card[data-failed='true'] { border-color: #d89ab740; }
+html.dark .subscription-history__payment-card[data-failed='true'] .subscription-history__plan { color: #dea4bf; }
+@media (max-width: 1100px) { .subscription-history__payment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .subscription-history__header, .subscription-history__profile, .subscription-history__payments { padding: 20px; }
+  .subscription-history__header h3 { font-size: 21px; }
+  .subscription-history__summary { grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 0 20px; padding: 16px; }
+  .subscription-history__summary > div + div { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--su-line); }
+  .subscription-history__stripe { margin-left: 20px; margin-right: 20px; }
+  .subscription-history__ids, .subscription-history__payment-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (hover: hover) {
+  .admin-subscriptions__refresh:hover:not(:disabled) { background: #9559d0; }
+  .admin-subscriptions__actions button:hover { border-color: #c9a3e5; background: var(--su-soft); }
+  .admin-subscriptions__actions button:last-child:hover { background: #e7d4f8; }
+  html.dark .admin-subscriptions__actions button:last-child:hover { background: #4c3063; }
+  .subscription-history__close:hover { background: rgba(233, 215, 255, 0.62); color: #5f1da8; }
+  .subscription-history__links button:hover:not(:disabled), .subscription-history__payment-actions button:hover:not(:disabled), .subscription-history__ids button:hover { border-color: #bf95dc; }
+  html.dark .subscription-history__close:hover { background: rgba(137, 83, 191, 0.28); color: #faf3ff; }
+}
+@media (max-width: 1100px) { .admin-subscriptions__grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .admin-subscriptions__toolbar { padding: 18px; border-radius: 24px; }
+  .admin-subscriptions__search-row { flex-wrap: wrap; gap: 12px; }
+  .admin-subscriptions__search { flex-basis: 100%; }
+  .admin-subscriptions__refresh { width: 100%; }
+  .admin-subscriptions__filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .admin-subscriptions__card { padding: 18px 18px 0; border-radius: 24px; }
+  .admin-subscriptions__card-header { align-items: flex-start; flex-wrap: wrap; }
+  .admin-subscriptions__identity { flex-basis: 100%; }
+  .admin-subscriptions__status { max-width: 100%; }
+  .admin-subscriptions__details { padding: 14px; gap: 18px 14px; margin-top: 18px; }
+  .admin-subscriptions__actions { margin-left: -18px; margin-right: -18px; padding: 14px 18px; }
+  .admin-subscriptions__actions button:last-child { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .admin-subscriptions button { transition: none; } .admin-subscriptions .animate-spin { animation: none; } }

@@ -70,7 +70,7 @@ export default function ForgotPassword({ lang }: { lang: Lang }) {
 
   return (
     <AuthPageShell tone="pink">
-      <AuthHeader icon="🔑" title={copy.title} subtitle={copy.sub} />
+      <AuthHeader icon="🔑" iconSrc="/auth/password-recovery-key-sticker.png" iconSize="h-20 w-20" title={copy.title} subtitle={copy.sub} />
       <form onSubmit={submit} className="space-y-4">
         <div>
           <label className="font-body font-600 text-purple-600 text-sm mb-2 block">{copy.email}</label>
@@ -78,7 +78,7 @@ export default function ForgotPassword({ lang }: { lang: Lang }) {
         </div>
         {message && <AuthAlert type="success">{message}</AuthAlert>}
         {error && <AuthAlert>{error}</AuthAlert>}
-        <button type="submit" disabled={loading || cooldown > 0} className="btn-magic w-full py-4 text-white font-display font-bold disabled:opacity-60">
+        <button type="submit" disabled={loading || cooldown > 0} className="trial-booking-start-button inline-flex w-full items-center justify-center rounded-full py-4 text-center text-white font-display font-bold focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-pink-200 disabled:opacity-60 disabled:hover:filter-none">
           {cooldown > 0 ? `${copy.wait} ${cooldown}s` : loading ? '...' : copy.send}
         </button>
         <Link to="/login" className="block text-center font-body text-sm font-700 text-pink-500 hover:text-purple-500">

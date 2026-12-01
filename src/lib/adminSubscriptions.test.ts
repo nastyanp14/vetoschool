@@ -24,6 +24,8 @@ function student(overrides: Partial<User>): User {
     planId: 'group-progress',
     lessonFormat: 'group',
     subscriptionStatus: 'active',
+    stripeCustomerId: 'cus_test',
+    stripeSubscriptionId: 'sub_test',
     ...overrides,
   };
 }
@@ -50,7 +52,7 @@ describe('admin subscription helpers', () => {
       query: 'boris',
       planId: 'individual-intensive',
       lessonFormat: 'individual',
-      subscriptionStatus: 'past_due',
+      subscriptionStatus: 'payment_failed',
       paymentStatus: 'failed',
     }).map(row => row.user.id)).toEqual(['student-2']);
 
@@ -61,6 +63,23 @@ describe('admin subscription helpers', () => {
       subscriptionStatus: 'all',
       paymentStatus: 'paid',
     }).map(row => row.user.id)).toEqual(['student-1']);
+  });
+
+  it('filters by the status shown on cards, including pending payment without a subscription', () => {
+    const rows = buildSubscriptionRows([
+      student({ id: 'pending', subscriptionStatus: null, paymentStatus: 'unpaid', accessStatus: 'pending', stripeCustomerId: null, stripeSubscriptionId: null }),
+      student({ id: 'stale-active', stripeCustomerId: null, stripeSubscriptionId: null, accessStatus: 'pending' }),
+      student({ id: 'manual', stripeCustomerId: null, stripeSubscriptionId: null, manualAccessOverride: true }),
+      student({ id: 'active' }),
+      student({ id: 'failed', paymentStatus: 'failed' }),
+    ], new Map(), new Map());
+    const filters: import('./adminSubscriptions').SubscriptionFilters = {
+      query: '', planId: 'all', lessonFormat: 'all', paymentStatus: 'all', subscriptionStatus: 'pending_payment',
+    };
+
+    expect(filterSubscriptionRows(rows, filters).map(row => row.user.id)).toEqual(['pending', 'stale-active']);
+    expect(filterSubscriptionRows(rows, { ...filters, subscriptionStatus: 'manual_access' }).map(row => row.user.id)).toEqual(['manual']);
+    expect(filterSubscriptionRows(rows, { ...filters, subscriptionStatus: 'active' }).map(row => row.user.id)).toEqual(['active']);
   });
 
   it('validates manual lesson adjustments before RPC call', () => {

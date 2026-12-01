@@ -1,10 +1,11 @@
 import type { PaymentStatus, User } from './auth';
+import { activeSubscriptionStatus, type BillingStatusKind } from './subscriptionStatus';
 
 export type SubscriptionAdminRow = {
   user: User;
   planId: string;
   lessonFormat: string;
-  subscriptionStatus: string;
+  subscriptionStatus: BillingStatusKind;
   paymentStatus: PaymentStatus;
   lastSuccessfulPaymentAt: string | null;
   lastFailedPaymentAt: string | null;
@@ -31,7 +32,7 @@ export function buildSubscriptionRows(
     user,
     planId: user.planId || '',
     lessonFormat: user.lessonFormat || '',
-    subscriptionStatus: user.subscriptionStatus || '',
+    subscriptionStatus: activeSubscriptionStatus(user),
     paymentStatus: user.paymentStatus,
     lastSuccessfulPaymentAt: lastSuccessfulPaymentByUser.get(user.id) || null,
     lastFailedPaymentAt: lastFailedPaymentByUser.get(user.id) || user.paymentFailedAt || null,

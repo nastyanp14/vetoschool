@@ -1,0 +1,77 @@
+/* Match the workbook trash controls across the administrator's sections. */
+button.admin-trash-button.admin-trash-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 7px;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 1px solid #eee3f7;
+  border-radius: 999px;
+  background: #f5edfc;
+  color: #7226bc;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color 180ms, color 180ms, border-color 180ms, box-shadow 200ms, transform 180ms;
+}
+button.admin-trash-button.admin-trash-button > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  stroke-width: 2;
+}
+button.admin-trash-button.admin-trash-button--label,
+button.admin-trash-button.admin-trash-button[data-confirm='true'] {
+  width: auto;
+  height: auto;
+  padding: 7px 13px;
+}
+button.admin-trash-button.admin-trash-button:is(:hover, :focus-visible):not(:disabled) {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #ef4444;
+  transform: translateY(-2px);
+  box-shadow: 0 5px 14px #a17cbe36;
+}
+button.admin-trash-button.admin-trash-button:focus-visible {
+  outline: 2px solid #b586df;
+  outline-offset: 3px;
+}
+button.admin-trash-button.admin-trash-button:active:not(:disabled) { transform: scale(.94); }
+button.admin-trash-button.admin-trash-button:is(:hover, :focus-visible):not(:disabled) > svg {
+  transform-origin: 50% 60%;
+  animation: admin-trash-wiggle 460ms ease-in-out;
+}
+button.admin-trash-button.admin-trash-button:disabled { opacity: .5; cursor: default; }
+
+html.dark button.admin-trash-button.admin-trash-button {
+  border-color: #c39eeb2b;
+  background: #392449;
+  color: #e6cdff;
+}
+html.dark button.admin-trash-button.admin-trash-button:is(:hover, :focus-visible):not(:disabled) {
+  border-color: #a6556d;
+  background: #4b2835;
+  color: #fca5a5;
+}
+button.admin-trash-button.admin-trash-button--glass {
+  background: rgba(255, 255, 255, .58);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+html.dark button.admin-trash-button.admin-trash-button--glass { background: rgba(83, 55, 113, .38); }
+@keyframes admin-trash-wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-12deg); }
+  50% { transform: rotate(9deg); }
+  75% { transform: rotate(-5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.admin-trash-button.admin-trash-button { transition: none; }
+  button.admin-trash-button.admin-trash-button:is(:hover, :focus-visible, :active):not(:disabled) { transform: none; }
+  button.admin-trash-button.admin-trash-button:is(:hover, :focus-visible):not(:disabled) > svg { animation: none; }
+}

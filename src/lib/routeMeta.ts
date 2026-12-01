@@ -32,6 +32,12 @@ export const routeMeta = {
     path: '/dashboard',
     noindex: true,
   },
+  classroom: {
+    title: 'Vetoschool Meet',
+    description: 'Private Vetoschool classroom.',
+    path: '/classroom',
+    noindex: true,
+  },
   admin: {
     title: 'Admin | Vetoschool',
     description: 'Private Vetoschool admin area for managing students, lessons, and learning content.',
@@ -137,6 +143,18 @@ export const routeMeta = {
     path: '/account/security',
     noindex: true,
   },
+  internalServerError: {
+    title: 'Internal Server Error | Vetoschool',
+    description: 'An unexpected Vetoschool error occurred. We are already working to fix it. Please try again shortly.',
+    path: '/500',
+    noindex: true,
+  },
+  serviceUnavailable: {
+    title: 'Service Temporarily Unavailable | Vetoschool',
+    description: 'Vetoschool is temporarily unavailable while we make a few improvements. Please try again shortly.',
+    path: '/503',
+    noindex: true,
+  },
   notFound: {
     title: 'Page Not Found | Vetoschool',
     description: 'This Vetoschool page does not exist. Use the quick links to get back to the home page or sign in.',
@@ -166,6 +184,8 @@ const STATIC_ROUTES: Record<string, RouteMeta> = {
   '/pricing': routeMeta.pricing,
   '/payment/success': routeMeta.paymentSuccess,
   '/payment/cancel': routeMeta.paymentCancel,
+  '/500': routeMeta.internalServerError,
+  '/503': routeMeta.serviceUnavailable,
 };
 
 /** Resolves head metadata for a pathname (used by the SPA and the edge worker). */
@@ -174,6 +194,7 @@ export function resolveRouteMeta(pathname: string): RouteMeta {
   const exact = STATIC_ROUTES[normalized];
   if (exact) return exact;
 
+  if (/^\/classroom\/[^/]+$/.test(normalized)) return routeMeta.classroom;
   if (/^\/analytics\/[^/]+$/.test(normalized)) return routeMeta.analytics;
   if (/^\/checkout\/[^/]+$/.test(normalized)) return routeMeta.checkout;
   if (/^\/teacher\/(groups|students)\/[^/]+$/.test(normalized)) return routeMeta.teacher;

@@ -1,0 +1,38 @@
+.teacher-next-lesson .student-schedule-card {
+  grid-template-columns: 90px minmax(0, 1fr) 140px auto;
+  gap: 26px;
+  padding: 28px;
+  border-radius: 28px;
+  box-shadow: 0 12px 32px #a855f70c;
+}
+.teacher-next-lesson .student-schedule-date { min-height: 116px; }
+.teacher-next-lesson .student-schedule-next { margin-bottom: 7px; font-size: 11px; }
+.teacher-next-lesson h2 { margin: 0; color: var(--ss-ink); font-family: 'Fredoka', 'Nunito', sans-serif; font-size: 27px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.teacher-next-lesson__topic { margin: 5px 0 0; color: var(--ss-ink); font-size: 15px; font-weight: 800; line-height: 1.5; overflow-wrap: anywhere; }
+.teacher-next-lesson .student-schedule-weekday { color: var(--ss-muted); font-size: 12px; font-weight: 700; }
+.teacher-next-lesson .student-schedule-format { margin-top: 8px; }
+.teacher-next-lesson .student-schedule-time { padding-left: 24px; border-left: 1px solid var(--ss-line); }
+.teacher-next-lesson .student-schedule-time time { font-size: 30px; }
+.teacher-next-lesson .student-schedule-actions { gap: 16px; }
+.teacher-next-lesson .student-schedule-status { gap: 6px; padding: 6px 11px; }
+.teacher-next-lesson .student-schedule-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.teacher-next-lesson .student-schedule-join { min-height: 44px; gap: 8px; padding: 11px 19px; font-size: 13px; transition: transform .2s, box-shadow .2s; }
+.teacher-next-lesson .student-schedule-join:hover { transform: translateY(-1px); box-shadow: 0 8px 20px #a855f740; }
+.teacher-next-lesson svg { flex-shrink: 0; }
+.dark .teacher-next-lesson .student-schedule-card { box-shadow: 0 12px 32px #03010c26; }
+@media (max-width: 900px) {
+  .teacher-next-lesson .student-schedule-card { grid-template-columns: 80px minmax(0, 1fr) 130px; gap: 18px; padding: 24px; }
+  .teacher-next-lesson .student-schedule-time { padding-left: 18px; }
+  .teacher-next-lesson .student-schedule-actions { padding-top: 16px; border-top: 1px solid var(--ss-line); }
+}
+@media (max-width: 540px) {
+  .teacher-next-lesson .student-schedule-card { grid-template-columns: 64px minmax(0, 1fr); gap: 14px; padding: 18px; border-radius: 24px; }
+  .teacher-next-lesson .student-schedule-date { min-height: 102px; }
+  .teacher-next-lesson h2 { font-size: 23px; }
+  .teacher-next-lesson .student-schedule-next { font-size: 10px; }
+  .teacher-next-lesson__topic { font-size: 13px; }
+  .teacher-next-lesson .student-schedule-time { padding: 0; border: 0; }
+  .teacher-next-lesson .student-schedule-time time { font-size: 24px; }
+  .teacher-next-lesson .student-schedule-actions { gap: 12px; }
+  .teacher-next-lesson .student-schedule-join { flex: 1; min-width: 0; padding: 10px 12px; font-size: 12px; }
+}

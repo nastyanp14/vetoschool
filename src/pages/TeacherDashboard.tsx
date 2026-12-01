@@ -1,48 +1,80 @@
+import LiveLessonMonitor from '@/components/LiveLessonMonitor';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Activity,
   BarChart3,
   Bell,
   BookOpen,
   CalendarDays,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Eye,
   ExternalLink,
+  FilePenLine,
   GraduationCap,
-  Lightbulb,
   Lock,
   MonitorPlay,
   PlayCircle,
+  Pin,
+  PinOff,
+  Plus,
+  Trash2,
+  Clock3,
+  LoaderCircle,
   RefreshCw,
   Search,
-  Send,
   Star,
   Unlock,
   Users,
-  Wifi,
   X,
 } from 'lucide-react';
-import ThemeToggle from '@/components/ThemeToggle';
+import ConferenceManager from '@/components/meet-management/ConnectedConferenceManager';
+import OnlineClassBanner from '@/components/meet/OnlineClassBanner';
+import { managerCopy } from '@/components/meet-management/copy';
+import TeacherNotifications from '@/components/teacher/TeacherNotifications';
+import HomeworkDueDate from '@/components/teacher/HomeworkDueDate';
+import TeacherSchedule, { TeacherScheduleLessonCard } from '@/components/teacher/TeacherSchedule';
+import TeacherOverviewStats from '@/components/teacher/TeacherOverviewStats';
+import TeacherNotificationFeed from '@/components/teacher/TeacherNotificationFeed';
+import { isHomeworkResubmission, mergeTeacherNotifications } from '@/lib/teacherNotificationFeed';
+import DashboardHeader from '@/components/DashboardHeader';
 import { TeacherAvatar } from '@/components/teacher/TeacherAvatar';
 import { TeacherAvatarUploader } from '@/components/teacher/TeacherAvatarUploader';
+import '@/components/teacher/TeacherProfile.css';
+import '@/components/teacher/TeacherNotes.css';
+import '@/components/teacher/TeacherHomework.css';
+import '@/components/teacher/TeacherLessons.css';
+import '@/components/teacher/TeacherLessonWorkspace.css';
+import '@/components/teacher/TeacherStudents.css';
+import ContentAccessSwitch from '@/components/ContentAccessSwitch';
+import '@/components/teacher/TeacherStudentHistory.css';
+import '@/components/teacher/TeacherStudentAnalytics.css';
+import '@/components/teacher/TeacherGroups.css';
+import '@/components/StudentSchedule.css';
+import '@/components/teacher/TeacherNextLesson.css';
+import * as NoteAlertDialog from '@radix-ui/react-alert-dialog';
+import * as StudentGroupSelect from '@radix-ui/react-select';
+import { useConferences } from '@/hooks/useConferences';
+import { conferenceLink } from '@/components/meet-management/model';
 import InteractiveLessonRoom from '@/components/InteractiveLessonRoom';
 import { supabase } from '@/integrations/supabase/client';
-import { getCurrentUser, logout } from '@/lib/auth';
+import { getCurrentUser, logout, type User } from '@/lib/auth';
 import { Lang } from '@/lib/i18n';
+import { useTheme } from '@/lib/theme';
+import type { TeacherNotification, TeacherSection } from '@/lib/teacherNotificationTypes';
+import { listTeacherConferenceAttendance, transitionConferenceRemote, type TeacherConferenceAttendance } from '@/lib/conferences';
 import {
   addTeacherNote,
   AttendanceStatus,
   completeTeacherLesson,
-  createLessonChangeRequest,
   deleteTeacherNote,
   loadTeacherWorkspace,
-  loadTeacherNotificationStates,
+  loadTeacherNotificationInbox,
   saveHomeworkComment,
   saveTeacherNotificationState,
   TeacherHomework,
@@ -55,28 +87,21 @@ import {
   TeacherStudent,
   TeacherWorkspace,
   updateTeacherContentAccess,
+  updateTeacherContentDueDate,
   updateTeacherNotePinned,
   updateOwnTeacherProfile,
   updateTeacherLesson,
   setStudentGroupLessonUrl,
 } from '@/lib/teachers';
 import type { StudentGroup } from '@/lib/teachers';
-import {
-  LiveEvent,
-  LiveSession,
-  listLiveEvents,
-  listLiveSessions,
-  sendTeacherHint,
-  subscribeLiveSessionEvents,
-  subscribeLiveSessions,
-} from '@/lib/live';
-import { formatLessonMoment, formatTeacherDate, missingValue, teacherDisplayName } from '@/lib/teacherUi';
+import { formatLessonMoment, formatTeacherDate, missingValue, teacherDisplayName, teacherLocalizedDisplayName } from '@/lib/teacherUi';
 import { resolveFileUrl } from '@/lib/content';
+import { homeworkMatchesGroup } from '@/lib/teacherHomeworkGroups';
+import { scheduleDate, scheduleLocale, scheduleTime, scheduleWeekday } from '@/lib/studentSchedule';
 import { getLessonById } from '@/lib/workbooks';
 import type { Lesson as WorkbookLesson } from '@/lib/workbooks';
 
 type TeacherRouteMode = 'root' | 'group' | 'student';
-type TeacherSection = 'dashboard' | 'schedule' | 'groups' | 'students' | 'live' | 'lessons' | 'homework' | 'notes' | 'notifications' | 'profile';
 type LessonWorkspaceTab = string;
 type NoteType = 'Private' | 'Visible to Admin' | 'Important' | 'Follow-up';
 
@@ -91,24 +116,6 @@ interface LocalNote {
   createdAt: string;
 }
 
-interface TeacherNotification {
-  id: string;
-  type: string;
-  text: string;
-  date: string;
-  read: boolean;
-  relatedSection: TeacherSection;
-  lessonId?: string;
-  homeworkId?: string;
-  studentId?: string;
-  groupId?: string;
-  lessonKind?: string;
-  studentName?: string;
-  groupName?: string;
-  groupCategory?: string;
-  topic?: string;
-}
-
 interface LessonCompletionDraft {
   summary: string;
   teacherComment: string;
@@ -118,22 +125,24 @@ interface LessonCompletionDraft {
   grades: Record<string, number>;
 }
 
-const navItems: Array<{ id: TeacherSection; emoji: string }> = [
-  { id: 'dashboard', emoji: '🏠' },
-  { id: 'schedule', emoji: '🗓️' },
-  { id: 'groups', emoji: '👥' },
-  { id: 'students', emoji: '👩‍🎓' },
-  { id: 'live', emoji: '📡' },
-  { id: 'lessons', emoji: '📖' },
-  { id: 'homework', emoji: '📚' },
-  { id: 'notes', emoji: '✏️' },
-  { id: 'notifications', emoji: '🔔' },
-  { id: 'profile', emoji: '👤' },
+const navItems: Array<{ id: TeacherSection; iconSrc: string; iconSize: string }> = [
+  { id: 'dashboard', iconSrc: '/dashboard/menu-icons/overview.png', iconSize: 'h-7 w-7' },
+  { id: 'schedule', iconSrc: '/dashboard/menu-icons/schedule.png', iconSize: 'h-7 w-7' },
+  { id: 'onlineClass', iconSrc: '/dashboard/meet/camera.png', iconSize: 'h-8 w-8' },
+  { id: 'groups', iconSrc: '/dashboard/teacher-nav-groups.png', iconSize: 'h-8 w-8' },
+  { id: 'students', iconSrc: '/dashboard/teacher-nav-students.png', iconSize: 'h-8 w-8' },
+  { id: 'live', iconSrc: '/dashboard/menu-icons/interactive.png', iconSize: 'h-9 w-9' },
+  { id: 'lessons', iconSrc: '/dashboard/lessons-header-books.png', iconSize: 'h-7 w-7' },
+  { id: 'homework', iconSrc: '/dashboard/menu-icons/homework.png', iconSize: 'h-7 w-7' },
+  { id: 'notes', iconSrc: '/home/sticker-pencil.png', iconSize: 'h-7 w-7' },
+  { id: 'notifications', iconSrc: '/dashboard/telegram-feature-bell.png', iconSize: 'h-7 w-7' },
+  { id: 'profile', iconSrc: '/auth/register-profile-sticker.png', iconSize: 'h-6 w-6' },
 ];
 
 const copyByLang = {
   ru: {
     lang: 'ru' as Lang,
+    onlineClass: 'Онлайн-класс',
     dashboard: 'Главная',
     schedule: 'Расписание',
     groups: 'Мои группы',
@@ -185,7 +194,7 @@ const copyByLang = {
     viewSchedule: 'К расписанию',
     openHomework: 'Открыть работы',
     importantNotifications: 'Важные уведомления',
-    scheduleDescription: 'Расписание назначает администратор. Учитель может просматривать уроки, открывать их и запрашивать изменения.',
+    scheduleDescription: 'Расписание назначает администратор. Учитель может просматривать и открывать назначенные уроки.',
     day: 'День',
     week: 'Неделя',
     calendar: 'Календарь',
@@ -210,6 +219,10 @@ const copyByLang = {
     groupSchedule: 'Расписание группы',
     lessonsDescription: 'Назначенные уроки учителя: статус, тема, ученик, курс и время в одном месте.',
     searchLessons: 'Поиск уроков',
+    allLessons: 'Все уроки',
+    noUpcomingGroupLesson: 'Ближайший урок ещё не запланирован.',
+    lessonsFilterEmpty: 'В этой вкладке пока нет уроков.',
+    resetLessonFilters: 'Показать все уроки',
     searchStudents: 'Поиск ученика',
     noStudentMatches: 'Ученики не найдены',
     myStudents: 'Ученики',
@@ -292,7 +305,7 @@ const copyByLang = {
     read: 'Прочитано',
     markRead: 'Отметить прочитанным',
     open: 'Открыть',
-    profileDescription: 'Профиль учителя и настройки интерфейса.',
+    saving: 'Сохраняем...',
     personalInformation: 'Личная информация',
     firstName: 'Имя',
     lastName: 'Фамилия',
@@ -371,6 +384,7 @@ const copyByLang = {
   },
   ua: {
     lang: 'ua' as Lang,
+    onlineClass: 'Онлайн-клас',
     dashboard: 'Головна',
     schedule: 'Розклад',
     groups: 'Мої групи',
@@ -422,7 +436,7 @@ const copyByLang = {
     viewSchedule: 'До розкладу',
     openHomework: 'Відкрити роботи',
     importantNotifications: 'Важливі сповіщення',
-    scheduleDescription: 'Розклад призначає адміністратор. Учитель може переглядати уроки, відкривати їх і запитувати зміни.',
+    scheduleDescription: 'Розклад призначає адміністратор. Учитель може переглядати та відкривати призначені уроки.',
     day: 'День',
     week: 'Тиждень',
     calendar: 'Календар',
@@ -447,6 +461,10 @@ const copyByLang = {
     groupSchedule: 'Розклад групи',
     lessonsDescription: 'Призначені уроки вчителя: статус, тема, учень, курс і час в одному місці.',
     searchLessons: 'Пошук уроків',
+    allLessons: 'Усі уроки',
+    noUpcomingGroupLesson: 'Найближчий урок ще не заплановано.',
+    lessonsFilterEmpty: 'У цій вкладці поки немає уроків.',
+    resetLessonFilters: 'Показати всі уроки',
     searchStudents: 'Пошук учня',
     noStudentMatches: 'Учнів не знайдено',
     myStudents: 'Учні',
@@ -529,7 +547,7 @@ const copyByLang = {
     read: 'Прочитано',
     markRead: 'Позначити прочитаним',
     open: 'Відкрити',
-    profileDescription: 'Профіль учителя й налаштування інтерфейсу.',
+    saving: 'Зберігаємо...',
     personalInformation: 'Особиста інформація',
     firstName: 'Імʼя',
     lastName: 'Прізвище',
@@ -608,6 +626,7 @@ const copyByLang = {
   },
   en: {
     lang: 'en' as Lang,
+    onlineClass: 'Online classroom',
     dashboard: 'Dashboard',
     schedule: 'Schedule',
     groups: 'My Groups',
@@ -659,7 +678,7 @@ const copyByLang = {
     viewSchedule: 'View schedule',
     openHomework: 'Open work',
     importantNotifications: 'Important notifications',
-    scheduleDescription: 'Schedule is assigned by administrators. Teachers can view, open lessons and request changes.',
+    scheduleDescription: 'Schedule is assigned by administrators. Teachers can view and open their assigned lessons.',
     day: 'Day',
     week: 'Week',
     calendar: 'Calendar',
@@ -684,6 +703,10 @@ const copyByLang = {
     groupSchedule: 'Group schedule',
     lessonsDescription: 'Assigned teacher lessons: status, topic, student, course and time in one place.',
     searchLessons: 'Search lessons',
+    allLessons: 'All lessons',
+    noUpcomingGroupLesson: 'The next lesson has not been scheduled yet.',
+    lessonsFilterEmpty: 'There are no lessons in this tab yet.',
+    resetLessonFilters: 'Show all lessons',
     searchStudents: 'Search student',
     noStudentMatches: 'No students found',
     myStudents: 'Students',
@@ -766,7 +789,7 @@ const copyByLang = {
     read: 'Read',
     markRead: 'Mark read',
     open: 'Open',
-    profileDescription: 'Minimal teacher profile and interface settings.',
+    saving: 'Saving...',
     personalInformation: 'Personal information',
     firstName: 'First name',
     lastName: 'Last name',
@@ -945,6 +968,15 @@ function notificationTypeLabel(type: string, copy: TeacherCopy) {
     'Homework received': copy.homeworkReceived,
     'Assigned group': copy.assignedGroup,
     'Schedule change request': copy.scheduleChangeRequest,
+    'Revision received': ({ ru: 'Работа отправлена повторно', ua: 'Роботу надіслано повторно', en: 'Work resubmitted' })[copy.lang],
+    'Interactive test completed': ({ ru: 'Интерактивный тест пройден', ua: 'Інтерактивний тест пройдено', en: 'Interactive test completed' })[copy.lang],
+    'Lesson reminder': ({ ru: 'Скоро урок', ua: 'Незабаром урок', en: 'Lesson starts soon' })[copy.lang],
+    'Online lesson reminder': ({ ru: 'Скоро онлайн-урок', ua: 'Незабаром онлайн-урок', en: 'Online lesson starts soon' })[copy.lang],
+    'Lesson is waiting to start': ({ ru: 'Время урока', ua: 'Час уроку', en: 'Lesson time' })[copy.lang],
+    'Waiting for student to join': ({ ru: 'Ожидаем ученика', ua: 'Очікуємо на учня', en: 'Waiting for student' })[copy.lang],
+    'Student joined online lesson': ({ ru: 'Ученик подключился', ua: 'Учень підключився', en: 'Student joined' })[copy.lang],
+    'Student missed online lesson': ({ ru: 'Ученик не подключился', ua: 'Учень не підключився', en: 'Student did not join' })[copy.lang],
+    'Student lesson attendance': ({ ru: 'Посещаемость урока', ua: 'Відвідування уроку', en: 'Lesson attendance' })[copy.lang],
   };
   return map[type] || type;
 }
@@ -1016,22 +1048,6 @@ function isoFromDate(value: Date) {
   return `${value.getFullYear()}-${month}-${day}`;
 }
 
-function calendarDays(baseIso: string) {
-  const base = dateFromIso(baseIso);
-  const first = new Date(base.getFullYear(), base.getMonth(), 1);
-  const start = new Date(first);
-  start.setDate(first.getDate() - ((first.getDay() + 6) % 7));
-  return Array.from({ length: 42 }, (_, index) => {
-    const day = new Date(start);
-    day.setDate(start.getDate() + index);
-    return {
-      iso: isoFromDate(day),
-      number: day.getDate(),
-      inMonth: day.getMonth() === base.getMonth(),
-    };
-  });
-}
-
 function lessonTypeLabel(lesson: TeacherLesson, copy: TeacherCopy) {
   if (lesson.type === 'group') return copy.groupLesson;
   if (lesson.type === 'trial') return copy.trialLesson;
@@ -1080,22 +1096,19 @@ function isActionableLesson(lesson: TeacherLesson) {
   return !['completed', 'cancelled', 'rescheduled'].includes(lesson.status) && dateValue(lesson) >= Date.now();
 }
 
-function groupedConductedLessons(workspace: TeacherWorkspace, copy: TeacherCopy) {
-  const completed = workspace.lessons
-    .filter(lesson => lesson.status === 'completed' || lesson.isConducted)
-    .sort((a, b) => dateValue(b) - dateValue(a));
-  const order = [...conductedLessonGroups, copy.individualLessons];
-  const groups = completed.reduce<Record<string, TeacherLesson[]>>((acc, lesson) => {
-    const label = conductedLessonGroupLabel(workspace, lesson, copy);
-    acc[label] = acc[label] || [];
-    acc[label].push(lesson);
-    return acc;
-  }, {});
-  return Object.entries(groups).sort(([a], [b]) => {
-    const aIndex = order.indexOf(a);
-    const bIndex = order.indexOf(b);
-    return (aIndex === -1 ? 99 : aIndex) - (bIndex === -1 ? 99 : bIndex) || a.localeCompare(b);
-  });
+// Display the cabinet immediately, as the student dashboard does. This initial
+// view is never used by effects or mutations that require the teacher record.
+function initialTeacherView(user: User | null): TeacherWorkspace {
+  return {
+    teacher: {
+      id: '', teacherUserId: user?.id || null, firstName: user?.name || '', lastName: '', email: user?.email || '',
+      phone: null, avatarUrl: null, teachingLanguages: [], levels: [], description: null, adminNote: null,
+      status: 'active', lastLoginAt: null, inviteEmailSentAt: null, createdAt: user?.createdAt || '', updatedAt: '',
+    },
+    students: [], groups: [], lessons: [], homeworks: [], grades: [], dictionary: [], notes: [], attendance: [],
+    stats: { todayLessons: 0, studentsCount: 0, groupsCount: 0, homeworkToReview: 0, notifications: 0,
+      missedLessons: 0, nextLesson: null, lessonsThisWeek: 0, completedLessons: 0, upcomingLessons: 0 },
+  };
 }
 
 export default function TeacherDashboard({
@@ -1112,6 +1125,8 @@ export default function TeacherDashboard({
   const params = useParams();
   const user = getCurrentUser();
   const [workspace, setWorkspace] = useState<TeacherWorkspace | null>(null);
+  const initialView = useMemo(() => initialTeacherView(user), [user]);
+  const view = workspace?.teacher ? workspace : initialView;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [active, setActive] = useState<TeacherSection>('dashboard');
@@ -1121,6 +1136,13 @@ export default function TeacherDashboard({
   const [lessonTab, setLessonTab] = useState<LessonWorkspaceTab>('Theory');
   const [localNotes, setLocalNotes] = useState<LocalNote[]>([]);
   const [notifications, setNotifications] = useState<TeacherNotification[]>([]);
+  const [schoolNotifications, setSchoolNotifications] = useState<TeacherNotification[]>([]);
+  const [notificationLoadError, setNotificationLoadError] = useState(false);
+  const [focusedHomeworkId, setFocusedHomeworkId] = useState<string | null>(null);
+  const [notificationStates, setNotificationStates] = useState<Record<string, { read: boolean; opened: boolean; date?: string }>>({});
+  const [conferenceAttendance, setConferenceAttendance] = useState<TeacherConferenceAttendance[]>([]);
+  const [notificationNow, setNotificationNow] = useState(Date.now);
+  const conferenceData = useConferences({ enabled: !!workspace?.teacher });
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const visibleStudentKey = useMemo(
     () => workspace?.students.map(student => student.id).sort().join(',') || '',
@@ -1134,16 +1156,10 @@ export default function TeacherDashboard({
       const data = withLocalLessonStarts(await loadTeacherWorkspace(user?.id));
       setWorkspace(data);
       setLocalNotes(data.notes.map(teacherNoteToLocal));
-      const generatedNotifications = makeNotifications(data);
       if (!data.teacher) {
-        setNotifications(generatedNotifications);
+        setNotifications([]);
         return;
       }
-      const persistedStates = await loadTeacherNotificationStates(data.teacher.id);
-      setNotifications(generatedNotifications.map(notification => ({
-        ...notification,
-        read: persistedStates[notification.id]?.read ?? notification.read,
-      })));
     })().finally(() => {
       refreshInFlightRef.current = null;
     });
@@ -1159,6 +1175,74 @@ export default function TeacherDashboard({
       })
       .finally(() => setLoading(false));
   }, [copy.teacherWorkspaceLoadFailed, refresh]);
+
+  useEffect(() => {
+    const teacherId = workspace?.teacher?.id;
+    setNotificationStates({});
+    setSchoolNotifications([]);
+    setNotificationLoadError(false);
+    if (!teacherId) return;
+    let active = true;
+    const loadInbox = async () => {
+      try {
+        const inbox = await loadTeacherNotificationInbox(teacherId);
+        if (!active) return;
+        setNotificationStates(previous => {
+          const next = { ...previous, ...inbox.states };
+          for (const [id, state] of Object.entries(previous)) {
+            if (next[id]) next[id] = { ...next[id], read: state.read || next[id].read, opened: state.opened || next[id].opened };
+          }
+          return next;
+        });
+        setSchoolNotifications(inbox.messages);
+        setNotificationLoadError(false);
+      } catch {
+        if (active) setNotificationLoadError(true);
+      }
+    };
+    void loadInbox();
+    const interval = window.setInterval(() => void loadInbox(), 30_000);
+    window.addEventListener('focus', loadInbox);
+    return () => { active = false; window.clearInterval(interval); window.removeEventListener('focus', loadInbox); };
+  }, [workspace?.teacher?.id]);
+
+  useEffect(() => {
+    const teacherId = workspace?.teacher?.id;
+    if (!teacherId) { setConferenceAttendance([]); return; }
+    let active = true;
+    const loadAttendance = async () => {
+      try {
+        const rows = await listTeacherConferenceAttendance();
+        if (active) setConferenceAttendance(rows);
+      } catch {
+        // The attendance RPC is introduced alongside this notification UI; other alerts still work before migration rollout.
+      }
+    };
+    void loadAttendance();
+    const interval = window.setInterval(() => void loadAttendance(), 15_000);
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') void loadAttendance(); };
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [workspace?.teacher?.id]);
+
+  useEffect(() => {
+    const update = () => setNotificationNow(Date.now());
+    const interval = window.setInterval(update, 15_000);
+    window.addEventListener('focus', update);
+    return () => { window.clearInterval(interval); window.removeEventListener('focus', update); };
+  }, []);
+
+  useEffect(() => {
+    if (!workspace) { setNotifications([]); return; }
+    const generated = makeNotifications(workspace, notificationStates, conferenceData.rows, conferenceAttendance, notificationNow);
+    setNotifications(mergeTeacherNotifications(generated, schoolNotifications, notificationStates));
+  }, [workspace, notificationStates, schoolNotifications, conferenceData.rows, conferenceAttendance, notificationNow]);
 
   useEffect(() => {
     if (!visibleStudentKey) return;
@@ -1228,35 +1312,6 @@ export default function TeacherDashboard({
       const existing = workspace?.attendance.find(row => row.lessonId === lesson.id && row.studentId === student.id);
       return [student.id, existing?.status || 'present'];
     })));
-  };
-
-  const requestScheduleChange = async (lesson: TeacherLesson) => {
-    if (!workspace?.teacher) return;
-    try {
-      await createLessonChangeRequest({
-        lessonId: lesson.id,
-        teacherId: workspace.teacher.id,
-        requestType: 'reschedule',
-        desiredDate: lesson.date,
-        desiredTime: lesson.time,
-        reason: copy.scheduleChangeRequest,
-        comment: lesson.topic || lesson.title,
-      });
-      showToast(`${copy.requestSent}: ${lesson.topic || lesson.title}`);
-      setNotifications(prev => [{
-        id: `schedule-request-${lesson.id}`,
-        type: 'Schedule change request',
-        text: `${copy.requestSent}: ${lesson.topic || lesson.title}`,
-        date: new Date().toISOString(),
-        read: false,
-        relatedSection: 'schedule',
-        lessonId: lesson.id,
-        studentId: lesson.studentId,
-        groupId: lesson.groupId || undefined,
-      }, ...prev.filter(item => item.id !== `schedule-request-${lesson.id}`)]);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : copy.failed);
-    }
   };
 
   const startLesson = async (lesson: TeacherLesson) => {
@@ -1338,6 +1393,37 @@ export default function TeacherDashboard({
           reviewComment: patch.teacherComment ?? item.reviewComment,
           studentResult: patch.status === 'revision_requested' ? 'Revision Requested' : item.studentResult,
         } : item),
+      } : prev);
+      if (patch.status === 'revision_requested' && workspace?.teacher) {
+        const requestedAt = new Date().toISOString();
+        const eventKey = `revision-request:${homework.id}:${requestedAt}`;
+        const state = { read: true, opened: true, date: requestedAt };
+        setNotificationStates(prev => ({ ...prev, [eventKey]: state }));
+        await saveTeacherNotificationState({
+          teacherId: workspace.teacher.id,
+          eventKey,
+          type: 'Revision requested',
+          title: homework.title,
+          body: patch.teacherComment || '',
+          date: requestedAt,
+          relatedSection: 'homework',
+          homeworkId: homework.id,
+          studentId: homework.studentId,
+          opened: true,
+        });
+      }
+      showToast(copy.saved);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : copy.failed);
+    }
+  };
+
+  const saveHomeworkDueDate = async (homework: TeacherHomework, dueDate: string | null) => {
+    try {
+      await updateTeacherContentDueDate(homework.id, dueDate);
+      setWorkspace(prev => prev ? {
+        ...prev,
+        homeworks: prev.homeworks.map(item => item.id === homework.id ? { ...item, dueDate } : item),
       } : prev);
       showToast(copy.saved);
     } catch (error) {
@@ -1422,16 +1508,19 @@ export default function TeacherDashboard({
 
   const navigateSection = (section: TeacherSection) => {
     setActive(section);
+    if (section !== 'homework') setFocusedHomeworkId(null);
     navigate('/teacher');
   };
 
   const markNotificationRead = async (notification: TeacherNotification, opened = false) => {
     setNotifications(prev => prev.map(item => item.id === notification.id ? { ...item, read: true } : item));
+    setNotificationStates(prev => ({ ...prev, [notification.id]: { ...prev[notification.id], read: true, opened: opened || !!prev[notification.id]?.opened, date: prev[notification.id]?.date || notification.date } }));
     if (!workspace?.teacher) return;
     try {
       await saveTeacherNotificationState({
         teacherId: workspace.teacher.id,
         eventKey: notification.id,
+        databaseId: notification.databaseId,
         type: notification.type,
         title: notification.topic || notification.text,
         body: notification.text,
@@ -1444,8 +1533,42 @@ export default function TeacherDashboard({
         opened,
       });
     } catch (error) {
-      console.warn('teacher notification state was not persisted', error);
+      showToast(({ ru: 'Не удалось сохранить прочтение. Попробуйте ещё раз.', ua: 'Не вдалося зберегти прочитання. Спробуйте ще раз.', en: 'Could not save read status. Please try again.' })[lang]);
+      setNotificationStates(prev => ({ ...prev, [notification.id]: { read: notification.read, opened: false, date: notification.date } }));
     }
+  };
+
+  const openTeacherNotification = async (notification: TeacherNotification) => {
+    if (notification.homeworkId) { setFocusedHomeworkId(notification.homeworkId); navigateSection('homework'); return; }
+    if (notification.groupId && notification.relatedSection === 'groups') { navigate(`/teacher/groups/${notification.groupId}`); return; }
+    if (notification.studentId && notification.relatedSection === 'students') { navigate(`/teacher/students/${notification.studentId}`); return; }
+    if (notification.conferenceId) {
+      const conference = conferenceData.rows.find(row => row.id === notification.conferenceId);
+      if (!conference) { navigateSection('onlineClass'); return; }
+      if (notification.kind === 'reminder' || conference.status === 'completed') { navigateSection('onlineClass'); return; }
+      try {
+        if (conference.status === 'scheduled') await transitionConferenceRemote(conference, 'active');
+        window.location.assign(conferenceLink(conference));
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : copy.failed);
+        void conferenceData.refresh();
+      }
+      return;
+    }
+    if (notification.lessonId) {
+      const lesson = workspace?.lessons.find(item => item.id === notification.lessonId);
+      if (!lesson) { navigateSection('schedule'); return; }
+      const shouldStart = notification.type !== 'Student lesson attendance' && (notification.kind === 'waiting' || notification.kind === 'started' || notification.kind === 'live');
+      if (shouldStart && lesson.onlineUrl) {
+        window.open(lesson.onlineUrl, '_blank', 'noopener,noreferrer');
+        await startLesson(lesson);
+        return;
+      }
+      if (shouldStart) await startLesson(lesson);
+      else openLesson(lesson);
+      return;
+    }
+    navigateSection(notification.relatedSection);
   };
 
   const handleLogout = async () => {
@@ -1453,8 +1576,7 @@ export default function TeacherDashboard({
     navigate('/');
   };
 
-  if (loading) return <TeacherLoading />;
-  if (!workspace?.teacher) {
+  if (!loading && !workspace?.teacher) {
     return (
       <div className="page-bg-admin min-h-screen p-4">
         <div className="mx-auto max-w-2xl pt-16">
@@ -1465,17 +1587,19 @@ export default function TeacherDashboard({
   }
 
   const content = (() => {
-    if (mode === 'group' && visibleGroup) return <GroupProfile groupId={visibleGroup.id} workspace={workspace} localNotes={localNotes} onOpenLesson={openLesson} onSaveNote={saveNote} copy={copy} />;
+    if (!workspace?.teacher) return <DashboardPage workspace={view} copy={copy} onOpenLesson={openLesson} />;
+    if (mode === 'group' && visibleGroup) return <GroupProfile groupId={visibleGroup.id} workspace={workspace} localNotes={localNotes} onOpenLesson={openLesson} onSaveNote={saveNote} onBack={() => navigateSection('groups')} copy={copy} />;
     if (mode === 'student' && visibleStudent) return <StudentProfile student={visibleStudent} workspace={workspace} copy={copy} onOpenLesson={openLesson} />;
-    if (active === 'dashboard') return <DashboardPage workspace={workspace} notifications={notifications} copy={copy} onOpenLesson={openLesson} onNavigate={navigateSection} />;
-    if (active === 'schedule') return <SchedulePage workspace={workspace} copy={copy} onOpenLesson={openLesson} onStartLesson={startLesson} onRequestChange={requestScheduleChange} />;
+    if (active === 'onlineClass') return <ConferenceManager lang={lang} role="teacher" />;
+    if (active === 'dashboard') return <DashboardPage workspace={workspace} copy={copy} onOpenLesson={openLesson} />;
+    if (active === 'schedule') return <SchedulePage workspace={workspace} copy={copy} onOpenLesson={openLesson} onStartLesson={startLesson} />;
     if (active === 'groups') return <GroupsPage workspace={workspace} copy={copy} onOpenGroup={id => navigate(`/teacher/groups/${id}`)} />;
     if (active === 'students') return <StudentSearchDashboard workspace={workspace} copy={copy} onOpenStudent={id => navigate(`/teacher/students/${id}`)} onToggleContentAccess={toggleContentAccess} />;
-    if (active === 'live') return <TeacherLiveLessons workspace={workspace} copy={copy} />;
+    if (active === 'live') return <LiveLessonMonitor users={workspace.students} lang={copy.lang} restrictToUsers />;
     if (active === 'lessons') return <LessonsPage workspace={workspace} copy={copy} onOpenLesson={openLesson} onStartLesson={startLesson} />;
-    if (active === 'homework') return <HomeworkPage workspace={workspace} copy={copy} onSaveReview={saveHomeworkReview} />;
+    if (active === 'homework') return <HomeworkPage key={focusedHomeworkId || 'all'} focusedHomeworkId={focusedHomeworkId} workspace={workspace} copy={copy} onSaveReview={saveHomeworkReview} onUpdateDueDate={saveHomeworkDueDate} />;
     if (active === 'notes') return <NotesPage workspace={workspace} localNotes={localNotes} copy={copy} onSaveNote={saveNote} onTogglePin={toggleNotePin} onDeleteNote={removeNote} />;
-    if (active === 'notifications') return <NotificationsPage notifications={notifications} copy={copy} onRead={markNotificationRead} onOpen={notification => { void markNotificationRead(notification, true); navigateSection(notification.relatedSection); }} />;
+    if (active === 'notifications') return <TeacherNotificationFeed notifications={notifications} lang={lang} loadError={notificationLoadError} onRead={markNotificationRead} onOpen={notification => { void markNotificationRead(notification, true); void openTeacherNotification(notification); }} />;
     if (active === 'profile') return <ProfilePage workspace={workspace} lang={lang} copy={copy} onRefresh={refresh} showToast={showToast} />;
     return null;
   })();
@@ -1484,18 +1608,21 @@ export default function TeacherDashboard({
     <div className="page-bg-admin min-h-screen">
       {toast && <div className="fixed left-1/2 top-4 z-[70] -translate-x-1/2 rounded-full border border-purple-100 bg-white/95 px-5 py-3 font-body text-sm font-900 text-purple-700 shadow-xl backdrop-blur">{toast}</div>}
       <TeacherTopNav
-        teacher={workspace.teacher}
+        teacher={view.teacher!}
         lang={lang}
         copy={copy}
         notifications={notifications}
         onLangChange={next => { localStorage.setItem('vetoschool_lang', next); setLang?.(next); }}
-        onNotificationsOpen={() => navigateSection('notifications')}
+        onNotificationRead={markNotificationRead}
+        onNotificationOpen={openTeacherNotification}
         onLogout={handleLogout}
       />
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-5">
-        <TeacherHero workspace={workspace} copy={copy} />
-        <TeacherAdminStats workspace={workspace} copy={copy} />
-        <TeacherSectionTabs active={active} copy={copy} onNavigate={navigateSection} />
+        <div className="space-y-8">
+          {active === 'onlineClass' ? <OnlineClassBanner lang={lang} pageHeading title={managerCopy[lang].teacherTitle} subtitle={managerCopy[lang].teacherSubtitle} /> : <TeacherHero workspace={view} copy={copy} />}
+          <TeacherSectionTabs active={active} copy={copy} onNavigate={navigateSection} />
+        </div>
+        {mode === 'root' && active === 'dashboard' && <TeacherOverviewStats workspace={view} lang={lang} notifications={notifications} onNavigate={navigateSection} onOpenGroup={id => navigate(`/teacher/groups/${id}`)} onOpenStudent={id => navigate(`/teacher/students/${id}`)} />}
         <AnimatePresence mode="wait">
           <motion.div key={`${mode}-${active}-${params.groupId || ''}-${params.studentId || ''}`} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}>
             {content}
@@ -1552,880 +1679,440 @@ function teacherNoteToLocal(note: TeacherNote): LocalNote {
   };
 }
 
-function makeNotifications(workspace: TeacherWorkspace): TeacherNotification[] {
-  const scheduleIssues = workspace.lessons
-    .filter(lesson => lesson.status === 'cancelled' || lesson.status === 'rescheduled')
-    .slice(0, 3)
-    .map(lesson => {
-      const group = groupForLesson(workspace, lesson);
-      const students = studentsForLesson(workspace, lesson);
-      return {
-        id: `lesson-${lesson.id}`,
-        type: lesson.status === 'cancelled' ? 'Lesson cancelled' : 'Lesson rescheduled',
-        text: lesson.topic || lesson.title,
-        date: lesson.date || new Date().toISOString(),
-        read: false,
-        relatedSection: 'schedule' as TeacherSection,
-        lessonId: lesson.id,
-        studentId: students[0]?.id,
-        groupId: group?.id || lesson.groupId,
-        lessonKind: lesson.type,
-        studentName: group ? students.map(student => student.name).join(', ') : students[0]?.name,
-        groupName: group?.name,
-        groupCategory: group ? conductedLessonGroupLabel(workspace, lesson, copyByLang.ru) : undefined,
-        topic: lesson.topic || lesson.title,
-      };
+function makeNotifications(
+  workspace: TeacherWorkspace,
+  persisted: Record<string, { read: boolean; opened: boolean; date?: string }>,
+  conferences: ReturnType<typeof useConferences>['rows'],
+  conferenceAttendance: TeacherConferenceAttendance[],
+  now: number,
+): TeacherNotification[] {
+  const result: TeacherNotification[] = [];
+  const studentFor = (studentId?: string | null) => workspace.students.find(student => student.id === studentId);
+  const conferenceScheduleIds = new Set(conferences.map(conference => conference.scheduleId).filter((id): id is string => !!id));
+  const revisionRequests = new Map<string, number>();
+  Object.entries(persisted).forEach(([id, state]) => {
+    const match = id.match(/^revision-request:([^:]+):(.+)$/);
+    const time = new Date(state.date || match?.[2] || '').getTime();
+    if (match && Number.isFinite(time)) revisionRequests.set(match[1], Math.max(revisionRequests.get(match[1]) || 0, time));
+  });
+
+  for (const homework of workspace.homeworks) {
+    const student = studentFor(homework.studentId);
+    const submittedAt = homework.submittedAt ? new Date(homework.submittedAt).getTime() : 0;
+    const completedAt = homework.interactiveCompletedAt ? new Date(homework.interactiveCompletedAt).getTime() : 0;
+    if (completedAt || homework.studentResult === 'Interactive completed' || homework.interactiveScorePercent != null) {
+      const date = completedAt || submittedAt || new Date(homework.dueDate || now).getTime();
+      const score = homework.interactiveScorePercent ?? homework.resultPercent;
+      result.push({
+        id: `interactive-result:${homework.id}:${date}:${score ?? 'done'}`,
+        type: 'Interactive test completed', kind: 'grade', text: homework.title,
+        date: new Date(date).toISOString(), read: false, relatedSection: 'homework',
+        homeworkId: homework.id, studentId: homework.studentId, studentName: student?.name,
+        scorePercent: score ?? undefined, rating: homework.starRating ?? undefined,
+      });
+      continue;
+    }
+    if (!homework.submittedAt || homework.reviewStatus !== 'submitted') continue;
+    const isRevision = isHomeworkResubmission(submittedAt, revisionRequests.get(homework.id));
+    result.push({
+      id: `work-submitted:${homework.id}:${homework.submittedAt}`,
+      type: isRevision ? 'Revision received' : 'Homework received', kind: isRevision ? 'revision' : 'homework',
+      text: homework.title, date: homework.submittedAt, read: false, relatedSection: 'homework',
+      homeworkId: homework.id, studentId: homework.studentId, studentName: student?.name,
+      detail: homework.submittedAttachmentName || undefined,
     });
-  const homework = workspace.homeworks
-    .filter(item => homeworkState(item) === 'Needs Review')
-    .slice(0, 4)
-    .map(item => ({
-      id: `homework-${item.id}`,
-      type: 'Homework received',
-      text: item.title,
-      date: item.submittedAt || item.dueDate || new Date().toISOString(),
-      read: false,
-      relatedSection: 'homework' as TeacherSection,
-      homeworkId: item.id,
-      studentId: item.studentId,
-    }));
-  const groups = workspace.groups.slice(0, 1).map(group => ({
-    id: `group-${group.id}`,
-    type: 'Assigned group',
-    text: [group.name, group.course].filter(Boolean).join(' · '),
-    date: group.createdAt,
-    read: true,
-    relatedSection: 'groups' as TeacherSection,
-    groupId: group.id,
-  }));
-  return [...scheduleIssues, ...homework, ...groups];
+  }
+
+  for (const lesson of workspace.lessons) {
+    const group = groupForLesson(workspace, lesson);
+    const students = studentsForLesson(workspace, lesson);
+    const studentNames = group ? students.map(student => student.name).join(', ') : students[0]?.name;
+    const topic = lesson.topic || lesson.title;
+    const base = {
+      relatedSection: 'schedule' as TeacherSection,
+      lessonId: lesson.id,
+      studentId: students[0]?.id,
+      groupId: group?.id || lesson.groupId || undefined,
+      lessonKind: lesson.type,
+      studentName: studentNames,
+      groupName: group?.name,
+      groupCategory: group ? conductedLessonGroupLabel(workspace, lesson, copyByLang.ru) : undefined,
+      topic,
+      onlineUrl: lesson.onlineUrl || undefined,
+    };
+    if (lesson.status === 'cancelled' || lesson.status === 'rescheduled') {
+      result.push({ ...base, id: `lesson-${lesson.id}`, type: lesson.status === 'cancelled' ? 'Lesson cancelled' : 'Lesson rescheduled', kind: 'reminder', text: topic, date: lesson.date || new Date(now).toISOString(), read: false });
+      continue;
+    }
+    if (!lesson.date || conferenceScheduleIds.has(lesson.id)) continue;
+    const startsAt = new Date(`${lesson.date}T${lesson.time || '00:00'}`).getTime();
+    if (!Number.isFinite(startsAt)) continue;
+    const endsAt = startsAt + (lesson.durationMinutes || 60) * 60_000;
+    if (['completed', 'student_absent', 'teacher_absent'].includes(lesson.status) || lesson.isConducted || now > endsAt) continue;
+    if (startsAt - now > 30 * 60_000) continue;
+    const kind: TeacherNotification['kind'] = now >= startsAt ? 'waiting' : 'reminder';
+    result.push({
+      ...base,
+      id: `${kind}:schedule:${lesson.id}:${startsAt}`,
+      type: kind === 'reminder' ? 'Lesson reminder' : 'Lesson is waiting to start',
+      kind, text: topic, date: new Date(kind === 'reminder' ? startsAt - 30 * 60_000 : startsAt).toISOString(),
+      startsAt, read: false, detail: kind === 'waiting' ? undefined : lesson.room || undefined,
+    });
+  }
+
+  for (const attendance of workspace.attendance) {
+    const lesson = workspace.lessons.find(item => item.id === attendance.lessonId);
+    if (!lesson || conferenceScheduleIds.has(lesson.id)) continue;
+    const student = studentFor(attendance.studentId);
+    const kind: TeacherNotification['kind'] = attendance.status === 'present' || attendance.status === 'late' ? 'completed' : attendance.status === 'technical_issue' ? 'waiting' : 'missed';
+    const detail = attendance.status === 'present' ? 'present' : attendance.status === 'late' ? 'late' : attendance.status === 'technical_issue' ? 'connection issue' : 'absent';
+    result.push({
+      id: `lesson-attendance:${attendance.id}:${attendance.updatedAt}`,
+      type: 'Student lesson attendance', kind,
+      text: lesson.topic || lesson.title, date: attendance.updatedAt, read: false, relatedSection: 'schedule',
+      lessonId: lesson.id, studentId: attendance.studentId, studentName: student?.name, detail,
+    });
+  }
+
+  for (const conference of conferences) {
+    if (conference.status === 'cancelled') continue;
+    const startsAt = new Date(`${conference.date}T${conference.time}`).getTime();
+    if (!Number.isFinite(startsAt)) continue;
+    const conferenceStudents = conferenceAttendance.filter(item => item.conference_id === conference.id);
+    if (conference.status === 'scheduled' && startsAt <= now + 30 * 60_000 && startsAt + conference.duration * 60_000 >= now) {
+      const kind: TeacherNotification['kind'] = now >= startsAt ? 'waiting' : 'reminder';
+      result.push({
+        id: `${kind}:conference:${conference.id}:${startsAt}`, type: 'Online lesson reminder', kind,
+        text: conference.title, date: new Date(kind === 'reminder' ? startsAt - 30 * 60_000 : startsAt).toISOString(),
+        startsAt, read: false, relatedSection: 'onlineClass', conferenceId: conference.id, roomId: conference.roomId,
+        studentName: conferenceStudents.map(item => item.student_name).filter(Boolean).join(', ') || undefined,
+      });
+    }
+    if (conference.status === 'active') {
+      const liveStudents = conferenceStudents.filter(item => item.connected_now);
+      if (liveStudents.length) {
+        liveStudents.forEach(student => result.push({
+          id: `student-joined:${conference.id}:${student.student_id}:${student.joined_at || startsAt}`,
+          type: 'Student joined online lesson', kind: 'live', text: conference.title,
+          date: student.joined_at || conference.startedAt || new Date(startsAt).toISOString(), read: false,
+          relatedSection: 'onlineClass', conferenceId: conference.id, roomId: conference.roomId,
+          studentId: student.student_id, studentName: student.student_name,
+        }));
+      } else if (startsAt <= now) {
+        result.push({
+          id: `student-waiting:${conference.id}:${conference.startedAt || startsAt}`, type: 'Waiting for student to join', kind: 'waiting', text: conference.title,
+          date: conference.startedAt || new Date(startsAt).toISOString(), read: false,
+          relatedSection: 'onlineClass', conferenceId: conference.id, roomId: conference.roomId,
+          studentName: conferenceStudents.map(item => item.student_name).filter(Boolean).join(', ') || undefined,
+        });
+      }
+    }
+    if (conference.status === 'completed') {
+      const endedAt = conference.endedAt || new Date(startsAt + conference.duration * 60_000).toISOString();
+      conferenceStudents.forEach(student => {
+        const joined = !!student.joined_at && new Date(student.joined_at).getTime() <= new Date(endedAt).getTime();
+        result.push({
+          id: `student-${joined ? 'attended' : 'missed'}:${conference.id}:${student.student_id}:${endedAt}`,
+          type: joined ? 'Student joined online lesson' : 'Student missed online lesson', kind: joined ? 'completed' : 'missed',
+          text: conference.title, date: endedAt, read: false, relatedSection: 'onlineClass',
+          conferenceId: conference.id, roomId: conference.roomId, studentId: student.student_id,
+          studentName: student.student_name, detail: joined ? 'present' : 'absent',
+        });
+      });
+    }
+  }
+
+  return result.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
-function TeacherLoading() {
+function TeacherTopNav({ teacher, lang, copy, notifications, onLangChange, onNotificationRead, onNotificationOpen, onLogout }: { teacher: TeacherRecord; lang: Lang; copy: TeacherCopy; notifications: TeacherNotification[]; onLangChange: (lang: Lang) => void; onNotificationRead: (notification: TeacherNotification, opened?: boolean) => void | Promise<void>; onNotificationOpen: (notification: TeacherNotification) => void | Promise<void>; onLogout: () => void }) {
+  const name = teacherLocalizedDisplayName(teacher, lang);
   return (
-    <div className="page-bg-admin min-h-screen p-5">
-      <div className="mx-auto max-w-[1440px] space-y-4">
-        <div className="h-16 animate-pulse rounded-3xl bg-white/70 shadow-sm" />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-28 animate-pulse rounded-3xl bg-white/65 shadow-sm" />)}
-        </div>
-        <div className="h-80 animate-pulse rounded-3xl bg-white/65 shadow-sm" />
-      </div>
-    </div>
-  );
-}
-
-function TeacherTopNav({ teacher, lang, copy, notifications, onLangChange, onNotificationsOpen, onLogout }: { teacher: TeacherRecord; lang: Lang; copy: TeacherCopy; notifications: TeacherNotification[]; onLangChange: (lang: Lang) => void; onNotificationsOpen: () => void; onLogout: () => void }) {
-  const name = teacherDisplayName(teacher, lang);
-  return (
-    <header className="border-b border-purple-100/50 bg-white/70 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="text-2xl">📖</span>
-          <span className="bg-gradient-to-r from-pink-400 to-purple-400 bg-clip-text font-display text-xl font-black text-transparent">Vetoschool</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ThemeToggle />
-          <div className="flex gap-1 rounded-full bg-white/60 px-1 py-1">
-            {(['ru', 'en', 'ua'] as Lang[]).map(item => (
-              <button key={item} type="button" onClick={() => onLangChange(item)} className={`rounded-full px-2.5 py-1 font-body text-xs font-700 uppercase transition-all ${lang === item ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow' : 'text-purple-500 hover:text-purple-700'}`}>
-                {item.toUpperCase()}
-              </button>
-            ))}
-          </div>
-          <motion.button
-            type="button"
-            onClick={onNotificationsOpen}
-            initial="idle"
-            whileHover="ring"
-            className="relative flex h-10 w-10 items-center justify-center rounded-full border border-pink-100 bg-white/85 text-purple-500 shadow-sm transition hover:-translate-y-0.5 hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500"
-          >
-            <motion.span
-              className="inline-flex origin-top"
-              variants={{
-                idle: { rotate: 0 },
-                ring: {
-                  rotate: [0, -18, 16, -12, 9, -5, 0],
-                  transition: { duration: 0.62, repeat: Infinity, repeatDelay: 0.16 },
-                },
-              }}
-            >
-              <Bell className="h-4 w-4" />
-            </motion.span>
-            {notifications.some(item => !item.read) && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-pink-400" />}
-          </motion.button>
-          <div className="hidden items-center gap-2 rounded-full bg-purple-100 px-3 py-1.5 sm:flex">
-            <TeacherAvatar src={teacher.avatarUrl} name={name} size="sm" />
-            <span className="font-body text-sm font-600 text-purple-700">{copy.noteTargets.Teacher}</span>
-          </div>
-          <button type="button" onClick={onLogout} className="font-body text-xs text-purple-400 transition hover:text-pink-500">
-            {copy.logout}
-          </button>
-        </div>
-      </div>
-    </header>
+    <DashboardHeader
+      lang={lang}
+      name={name}
+      avatar={<TeacherAvatar src={teacher.avatarUrl} name={name} size="sm" />}
+      notifications={<TeacherNotifications teacherId={teacher.id} lang={lang} notifications={notifications} onRead={onNotificationRead} onOpen={onNotificationOpen} />}
+      onLangChange={onLangChange}
+      onLogout={onLogout}
+    />
   );
 }
 
 function TeacherHero({ workspace, copy }: { workspace: TeacherWorkspace; copy: TeacherCopy }) {
+  const { theme } = useTheme();
   const teacher = workspace.teacher!;
-  const name = teacherDisplayName(teacher, copy.lang);
+  const name = teacherLocalizedDisplayName(teacher, copy.lang);
   return (
     <motion.section initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-      className="relative overflow-hidden rounded-3xl p-5 text-white md:p-6"
-      style={{ background: 'linear-gradient(135deg,#A87EFF 0%,#FF8DC7 100%)' }}>
-      <div className="absolute inset-0 opacity-10">
-        {[...Array(12)].map((_, i) => <div key={i} className="absolute text-xl" style={{ left: `${(i * 8.5) % 100}%`, top: `${(i * 9.1) % 100}%` }}>✨</div>)}
-      </div>
-      <div className="relative z-10">
-        <h1 className="font-display text-2xl font-black md:text-3xl">👩‍🏫 {copy.teacherDashboardTitle}</h1>
-        <p className="mt-2 font-display text-lg font-black text-white/92 md:text-xl">{name}</p>
+      className="relative overflow-hidden rounded-3xl bg-[linear-gradient(115deg,#bd8beb_0%,#ae7bdf_46%,#aa79da_100%)] px-6 py-6 text-white dark:bg-[linear-gradient(115deg,#24155c_0%,#1b174f_46%,#21185b_100%)] md:aspect-[4.8/1] md:px-0 md:py-8">
+      <img
+        src={theme === 'dark' ? '/dashboard/teacher-welcome-banner-dark.png' : '/dashboard/teacher-welcome-banner.png'}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-right md:left-auto md:w-auto md:max-w-none md:object-contain md:[mask-image:linear-gradient(to_right,transparent_0%,black_38%)] md:[-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_38%)]"
+      />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(174,123,223,0.92)_0%,rgba(174,123,223,0.65)_36%,transparent_80%)] dark:bg-[linear-gradient(90deg,rgba(29,21,80,0.94)_0%,rgba(29,21,80,0.7)_36%,transparent_80%)] md:hidden" />
+      <div className="relative z-10 flex min-h-[118px] items-center md:absolute md:inset-0 md:min-h-0">
+        <div className="w-[65%] min-w-0 md:ml-[4.4%] md:w-[43%]">
+          <h1 className="font-display text-3xl font-black leading-tight drop-shadow-[0_2px_5px_rgba(77,35,130,0.25)] md:text-4xl">{copy.teacherDashboardTitle}</h1>
+          <p className="mt-2 break-words font-display text-xl font-black leading-snug text-white/95 drop-shadow-[0_2px_5px_rgba(77,35,130,0.25)] md:text-2xl">{name}</p>
+        </div>
       </div>
     </motion.section>
   );
 }
 
-function TeacherAdminStats({ workspace, copy }: { workspace: TeacherWorkspace; copy: typeof copyByLang.ru }) {
-  const activeStudents = workspace.students.filter(student => ['active', 'trial'].includes(student.statusLabel)).length;
-  const stats = [
-    { label: copy.lessonsToday, value: workspace.stats.todayLessons, emoji: '🗓️', color: 'from-purple-100 to-violet-100', border: 'border-purple-200' },
-    { label: copy.upcomingLessons, value: workspace.stats.upcomingLessons, emoji: '🕓', color: 'from-blue-100 to-cyan-100', border: 'border-blue-200' },
-    { label: copy.homeworkReview, value: workspace.stats.homeworkToReview, emoji: '✅', color: 'from-pink-100 to-rose-100', border: 'border-pink-200' },
-    { label: copy.activeStudents, value: activeStudents, emoji: '👩‍🎓', color: 'from-green-100 to-teal-100', border: 'border-green-200' },
-  ];
-  return (
-    <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {stats.map((item, index) => {
-        return (
-          <motion.div key={item.label} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: index * 0.1 }}
-            className={`card-hover rounded-3xl border bg-gradient-to-br ${item.color} ${item.border} p-4 text-center md:p-5`}>
-            <div className="mb-2 text-3xl leading-none">{item.emoji}</div>
-            <div className="font-display text-3xl font-black text-purple-700">{item.value}</div>
-            <div className="mt-1 font-body text-xs text-purple-500">{item.label}</div>
-          </motion.div>
-        );
-      })}
-    </section>
-  );
-}
-
 function TeacherSectionTabs({ active, copy, onNavigate }: { active: TeacherSection; copy: typeof copyByLang.ru; onNavigate: (section: TeacherSection) => void }) {
+  const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const selected = nav?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+    if (!nav || !selected) return;
+    const navBounds = nav.getBoundingClientRect();
+    const selectedBounds = selected.getBoundingClientRect();
+    if (selectedBounds.left < navBounds.left) nav.scrollLeft -= navBounds.left - selectedBounds.left;
+    else if (selectedBounds.right > navBounds.right) nav.scrollLeft += selectedBounds.right - navBounds.right;
+  }, [active, copy]);
+
   return (
-    <nav className="mb-2 flex flex-wrap gap-3">
-      {navItems.map(item => {
-        return (
-          <button key={item.id} type="button" onClick={() => onNavigate(item.id)} className={`inline-flex items-center gap-2 rounded-2xl px-5 py-2.5 font-body text-sm font-600 transition-all ${active === item.id ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow-lg' : 'glass text-purple-600 hover:bg-pink-50'}`}>
-            <span className="text-base leading-none">{item.emoji}</span>
-            {copy[item.id]}
-          </button>
-        );
-      })}
+    <nav ref={navRef} aria-label={copy.teacherDashboardTitle} className="teacher-section-tabs mb-2 flex gap-2 overflow-x-auto pb-2" style={{ scrollbarWidth: 'none' }}>
+      {navItems.map(item => (
+        <button
+          key={item.id}
+          type="button"
+          aria-current={active === item.id ? 'page' : undefined}
+          onClick={() => onNavigate(item.id)}
+          className={`teacher-section-tab flex flex-shrink-0 items-center ${item.id === 'lessons' ? 'gap-1.5' : ['notes', 'notifications', 'profile'].includes(item.id) ? 'gap-1' : 'gap-2'} whitespace-nowrap rounded-full px-4 py-2.5 font-body text-sm font-600 transition-all duration-300 ${
+            active === item.id
+              ? 'bg-[#a56be0] text-white shadow-lg shadow-purple-200'
+              : 'glass student-dashboard-tab--idle'
+          }`}
+        >
+          <span className="relative h-6 w-6 flex-shrink-0">
+            <img src={item.iconSrc} alt="" aria-hidden="true" draggable={false}
+              className={`absolute left-1/2 top-1/2 max-w-none -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-sm ${item.iconSize}`} />
+          </span>
+          <span>{copy[item.id]}</span>
+        </button>
+      ))}
     </nav>
   );
 }
 
-function DashboardPage({ workspace, notifications, copy, onOpenLesson, onNavigate }: { workspace: TeacherWorkspace; notifications: TeacherNotification[]; copy: typeof copyByLang.ru; onOpenLesson: (lesson: TeacherLesson) => void; onNavigate: (section: TeacherSection) => void }) {
+function DashboardPage({ workspace, copy, onOpenLesson }: { workspace: TeacherWorkspace; copy: typeof copyByLang.ru; onOpenLesson: (lesson: TeacherLesson) => void }) {
   const nextLesson = workspace.stats.nextLesson || workspace.lessons.filter(isActionableLesson).sort((a, b) => dateValue(a) - dateValue(b))[0];
-  const upcoming = workspace.lessons.filter(isActionableLesson).sort((a, b) => dateValue(a) - dateValue(b)).slice(0, 5);
-  const review = workspace.homeworks.filter(item => homeworkState(item) === 'Needs Review').slice(0, 5);
+  const lessonDate = scheduleDate(nextLesson?.date);
+  const timeLabel = { ru: 'Начало урока', ua: 'Початок уроку', en: 'Lesson starts' }[copy.lang];
+  const status = nextLesson ? lessonStatus(nextLesson) : '';
   return (
     <div className="space-y-5">
       {nextLesson ? (
-        <section className="glass rounded-3xl p-5 md:p-6">
-          <div className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-center">
-            <div>
-              <div className="mb-2 font-body text-xs font-900 uppercase text-pink-400">{copy.nextLesson}</div>
-              <h1 className="font-display text-2xl font-black text-purple-700 md:text-3xl">{lessonTarget(workspace, nextLesson)}</h1>
-              <p className="mt-1 font-body text-sm text-purple-500">{formatLessonMoment(nextLesson, copy.lang)} · {nextLesson.topic || nextLesson.title}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {statusBadge(lessonStatus(nextLesson), copy)}
-                <span className="rounded-full bg-blue-100 px-3 py-1 font-body text-xs font-900 text-blue-700">{nextLesson.onlineUrl ? copy.online : nextLesson.room || copy.classroom}</span>
-              </div>
+        <section className="student-schedule teacher-next-lesson" aria-labelledby="teacher-next-lesson-title">
+          <div className="student-schedule-card" data-next="true" data-state={status === 'In Progress' ? 'live' : 'scheduled'}>
+            <div className="student-schedule-date" aria-label={lessonDate ? lessonDate.toLocaleDateString(scheduleLocale(copy.lang), { day: 'numeric', month: 'long', year: 'numeric' }) : formatLessonMoment(nextLesson, copy.lang)}>
+              {lessonDate ? <><span>{lessonDate.toLocaleDateString(scheduleLocale(copy.lang), { month: 'short' }).replace(/\.$/, '')}</span><strong>{lessonDate.getDate()}</strong><small>{lessonDate.getFullYear()}</small></> : <CalendarDays size={32} aria-hidden="true" />}
             </div>
-            <button type="button" onClick={() => onOpenLesson(nextLesson)} className="btn-magic px-5 py-3 text-sm text-white"><PlayCircle className="mr-2 inline h-4 w-4" />{copy.openLesson}</button>
+            <div className="student-schedule-lesson">
+              <span className="student-schedule-next">{copy.nextLesson}</span>
+              <h2 id="teacher-next-lesson-title">{lessonTarget(workspace, nextLesson)}</h2>
+              <p className="teacher-next-lesson__topic">{nextLesson.topic || nextLesson.title}</p>
+              <p className="student-schedule-weekday">{scheduleWeekday(nextLesson, copy.lang)}</p>
+              <p className="student-schedule-format">{nextLesson.onlineUrl ? copy.online : nextLesson.room || copy.classroom}{nextLesson.durationMinutes ? <><span aria-hidden="true">·</span>{nextLesson.durationMinutes} {copy.minutesShort}</> : null}</p>
+            </div>
+            <div className="student-schedule-time"><span><Clock3 size={14} aria-hidden="true" />{timeLabel}</span><time dateTime={lessonDate && scheduleTime(nextLesson.time) !== '—' ? `${nextLesson.date}T${nextLesson.time}` : undefined}>{scheduleTime(nextLesson.time)}</time></div>
+            <div className="student-schedule-actions">
+              <span className="student-schedule-status"><i aria-hidden="true" />{statusLabel(status, copy)}</span>
+              <button type="button" onClick={() => onOpenLesson(nextLesson)} className="student-schedule-join">{copy.openLesson}<ChevronRight size={16} aria-hidden="true" /></button>
+            </div>
           </div>
         </section>
-      ) : <CompactEmpty icon={CalendarDays} emoji="🗓️" title={copy.noLessons} description={copy.noLessonsText} />}
-      <section className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
-        <Panel title={copy.upcomingLessons} action={<DashboardActionButton emoji="🗓️" label={copy.viewSchedule} onClick={() => onNavigate('schedule')} />}>
-          <div className="space-y-2">
-            {upcoming.length ? upcoming.map(lesson => <LessonRow key={lesson.id} workspace={workspace} lesson={lesson} copy={copy} onOpen={() => onOpenLesson(lesson)} />) : <SmallMessage text={copy.noLessonsText} />}
-          </div>
-        </Panel>
-        <Panel title={copy.homeworkReview} action={<DashboardActionButton emoji="📚" label={copy.openHomework} onClick={() => onNavigate('homework')} />}>
-          <div className="space-y-2">
-            {review.length ? review.map(item => <HomeworkMiniRow key={item.id} workspace={workspace} homework={item} copy={copy} />) : <SmallMessage text={copy.noHomeworkText} />}
-          </div>
-        </Panel>
-      </section>
-      <Panel title={copy.importantNotifications}>
-        <div className="space-y-2">
-          {notifications.slice(0, 4).length ? notifications.slice(0, 4).map(item => <NotificationMini key={item.id} notification={item} copy={copy} />) : <SmallMessage text={copy.noNotifications} />}
-        </div>
-      </Panel>
+      ) : <CompactEmpty icon={CalendarDays} hideIcon title={copy.noLessons} description={copy.noLessonsText} />}
     </div>
   );
 }
 
 function StudentSearchDashboard({ workspace, copy, onOpenStudent, onToggleContentAccess }: { workspace: TeacherWorkspace; copy: TeacherCopy; onOpenStudent: (studentId: string) => void; onToggleContentAccess: (item: TeacherHomework) => void }) {
   const [query, setQuery] = useState('');
+  const [groupFilter, setGroupFilter] = useState('all');
   const [selectedId, setSelectedId] = useState(workspace.students[0]?.id || '');
-  const normalized = query.trim().toLowerCase();
+  const normalized = query.trim().toLocaleLowerCase();
   const students = useMemo(() => {
-    const sorted = workspace.students.slice().sort((a, b) => a.name.localeCompare(b.name));
-    if (!normalized) return sorted;
-    return sorted.filter(student => student.name.toLowerCase().includes(normalized));
-  }, [normalized, workspace.students]);
-  const selected = workspace.students.find(student => student.id === selectedId) || students[0] || workspace.students[0] || null;
-  const grouped = workspace.groups.map(group => ({
-    group,
-    students: workspace.students.filter(student => group.studentIds.includes(student.id)),
-  })).filter(item => item.students.length);
-  const individual = workspace.students.filter(student => !workspace.groups.some(group => group.studentIds.includes(student.id)));
-
+    return workspace.students
+      .filter(student => student.name.toLocaleLowerCase().includes(normalized))
+      .filter(student => groupFilter === 'all' || (groupFilter === 'individual'
+        ? !workspace.groups.some(group => group.studentIds.includes(student.id))
+        : workspace.groups.some(group => `group:${group.id}` === groupFilter && group.studentIds.includes(student.id))))
+      .slice().sort((a, b) => a.name.localeCompare(b.name));
+  }, [groupFilter, normalized, workspace.groups, workspace.students]);
+  const selected = students.find(student => student.id === selectedId) || students[0] || null;
+  const groupOptions = [
+    { value: 'all', label: copy.allAssignedStudents },
+    { value: 'individual', label: copy.individualLessons },
+    ...workspace.groups.map(group => ({ value: `group:${group.id}`, label: group.name })),
+  ];
   useEffect(() => {
-    if (selectedId && workspace.students.some(student => student.id === selectedId)) return;
-    setSelectedId(workspace.students[0]?.id || '');
-  }, [selectedId, workspace.students]);
+    if (students.some(student => student.id === selectedId)) return;
+    setSelectedId(students[0]?.id || '');
+  }, [selectedId, students]);
 
   return (
-    <section className={cardClass('overflow-hidden p-0')}>
-      <div className="border-b border-purple-100/70 bg-gradient-to-r from-white/90 via-pink-50/70 to-blue-50/70 p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="mb-1 font-body text-xs font-900 uppercase text-pink-400">{copy.quickProfile}</div>
-            <h2 className="font-display text-3xl font-black text-purple-700">{copy.myStudents}</h2>
-            <p className="mt-1 font-body text-sm text-purple-400">{copy.studentSearchDescription}</p>
-          </div>
-          <div className="relative w-full lg:w-[420px]">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-purple-300" />
-            <input
-              value={query}
-              onChange={event => setQuery(event.target.value)}
-              placeholder={copy.searchStudents}
-              className="h-12 w-full rounded-full border border-purple-100 bg-white/90 pl-12 pr-4 font-body text-sm font-800 text-purple-700 outline-none transition placeholder:text-purple-300 focus:border-pink-200 focus:bg-white focus:shadow-[0_0_0_5px_rgba(244,114,182,0.08)]"
-            />
-          </div>
+    <section className="teacher-students" aria-label={copy.myStudents}>
+      <aside className="teacher-students__directory">
+        <div className="teacher-students__section-heading"><h2>{copy.myStudents}</h2><span>{workspace.students.length}</span></div>
+        <div className="teacher-students__search"><Search size={17} aria-hidden="true" /><input type="search" aria-label={copy.searchStudents} placeholder={copy.searchStudents} value={query} onChange={event => setQuery(event.target.value)} /></div>
+        <div className="teacher-students__group-filter">
+          <StudentGroupSelect.Root value={groupFilter} onValueChange={setGroupFilter}>
+            <StudentGroupSelect.Trigger aria-label={copy.groupLabel}><StudentGroupSelect.Value /><StudentGroupSelect.Icon><ChevronRight size={16} aria-hidden="true" /></StudentGroupSelect.Icon></StudentGroupSelect.Trigger>
+            <StudentGroupSelect.Portal>
+              <StudentGroupSelect.Content position="popper" align="start" sideOffset={7} collisionPadding={16} className="teacher-students-group-menu">
+                <StudentGroupSelect.Viewport className="teacher-students-group-menu__viewport">
+                  {groupOptions.map(option => <StudentGroupSelect.Item key={option.value} value={option.value} className="teacher-students-group-menu__option"><StudentGroupSelect.ItemText>{option.label}</StudentGroupSelect.ItemText><StudentGroupSelect.ItemIndicator><CheckCircle2 size={16} aria-hidden="true" /></StudentGroupSelect.ItemIndicator></StudentGroupSelect.Item>)}
+                </StudentGroupSelect.Viewport>
+              </StudentGroupSelect.Content>
+            </StudentGroupSelect.Portal>
+          </StudentGroupSelect.Root>
         </div>
-      </div>
-      <div className="grid gap-4 p-5 xl:grid-cols-[380px_1fr]">
-        <div className="space-y-4">
-          <div className="rounded-3xl border border-purple-100 bg-white/65 p-3">
-            <div className="mb-2 px-2 font-body text-xs font-900 uppercase text-purple-300">{copy.allAssignedStudents}</div>
-            <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
-              {students.length ? students.map(student => (
-                <StudentPickerButton key={student.id} student={student} active={selected?.id === student.id} copy={copy} onClick={() => setSelectedId(student.id)} />
-              )) : <SmallMessage text={copy.noStudentMatches} />}
-            </div>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
-            {grouped.slice(0, 3).map(item => (
-              <div key={item.group.id} className="rounded-3xl border border-pink-100 bg-pink-50/45 p-3">
-                <div className="mb-2 font-body text-xs font-900 text-pink-500">{item.group.name}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {item.students.map(student => <button key={student.id} type="button" onClick={() => setSelectedId(student.id)} className="rounded-full bg-white/80 px-2.5 py-1 font-body text-xs font-900 text-purple-600 transition hover:bg-white hover:text-pink-500">{student.name}</button>)}
-                </div>
-              </div>
-            ))}
-            {individual.length > 0 && (
-              <div className="rounded-3xl border border-blue-100 bg-blue-50/45 p-3">
-                <div className="mb-2 font-body text-xs font-900 text-blue-500">{copy.individualLessons}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {individual.map(student => <button key={student.id} type="button" onClick={() => setSelectedId(student.id)} className="rounded-full bg-white/80 px-2.5 py-1 font-body text-xs font-900 text-purple-600 transition hover:bg-white hover:text-blue-500">{student.name}</button>)}
-                </div>
-              </div>
-            )}
-          </div>
+        <div className="teacher-students__list" role="group" aria-label={copy.allAssignedStudents}>
+          {students.map(student => <StudentPickerButton key={student.id} student={student} active={selected?.id === student.id} copy={copy} onClick={() => setSelectedId(student.id)} />)}
+          {!students.length && <p className="teacher-students__empty">{copy.noStudentMatches}</p>}
         </div>
-        {selected ? (
-          <div className="space-y-4">
-            <QuickStudentProfile student={selected} workspace={workspace} copy={copy} onOpenAnalytics={() => onOpenStudent(selected.id)} />
-            <MaterialAccessPanel student={selected} workspace={workspace} copy={copy} onToggle={onToggleContentAccess} />
-          </div>
-        ) : <CompactEmpty icon={Users} title={copy.noStudentMatches} description={copy.studentSearchDescription} />}
-      </div>
+      </aside>
+      {selected ? <div className="teacher-students__main">
+        <QuickStudentProfile student={selected} workspace={workspace} copy={copy} onOpenAnalytics={() => onOpenStudent(selected.id)} />
+        <MaterialAccessPanel student={selected} workspace={workspace} copy={copy} onToggle={onToggleContentAccess} />
+      </div> : <div className="teacher-students__empty-panel" role="status"><h3>{copy.noStudentMatches}</h3><p>{copy.studentSearchDescription}</p></div>}
     </section>
   );
 }
 
 function StudentPickerButton({ student, active, copy, onClick }: { student: TeacherStudent; active: boolean; copy: TeacherCopy; onClick: () => void }) {
   return (
-    <motion.button
-      type="button"
-      onClick={onClick}
-      whileHover={{ y: -2, x: 2, transition: { duration: 0.1 } }}
-      whileTap={{ scale: 0.98, transition: { duration: 0.05 } }}
-      className={`flex w-full items-center justify-between gap-3 rounded-3xl border p-3 text-left transition-colors ${active ? 'border-pink-200 bg-gradient-to-r from-pink-50 to-purple-50 shadow-sm' : 'border-purple-100 bg-white/80 hover:border-pink-100 hover:bg-pink-50/50'}`}
-    >
-      <span className="flex min-w-0 items-center gap-3">
-        <TeacherAvatar name={student.name} size="sm" />
-        <span className="min-w-0">
-          <span className="block truncate font-body text-sm font-900 text-purple-700">{student.name}</span>
-          <span className="block truncate font-body text-xs text-purple-300">{student.groupNames.join(', ') || student.course || copy.individualLessons}</span>
-        </span>
-      </span>
-      <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 font-body text-[11px] font-900 text-emerald-600">{student.attendance}%</span>
-    </motion.button>
+    <button type="button" onClick={onClick} aria-pressed={active} className="teacher-students__picker">
+      <TeacherAvatar avatarId={student.avatarId} name={student.name} size="sm" />
+      <span className="teacher-students__picker-copy"><strong>{student.name}</strong><small>{student.groupNames.join(', ') || student.course || copy.individualLessons}</small></span>
+      <span className="teacher-students__attendance-badge" aria-label={`${copy.attendance}: ${student.attendance}%`}>{student.attendance}%</span>
+    </button>
   );
 }
 
 function QuickStudentProfile({ student, workspace, copy, onOpenAnalytics }: { student: TeacherStudent; workspace: TeacherWorkspace; copy: TeacherCopy; onOpenAnalytics: () => void }) {
   const group = groupForStudent(workspace, student.id);
   const lastHomework = workspace.homeworks.filter(item => item.studentId === student.id).sort((a, b) => (b.dueDate || '').localeCompare(a.dueDate || ''))[0];
+  const details = [
+    { label: copy.currentUnit, value: group?.currentUnit || copyMissing(copy) },
+    { label: copy.currentLesson, value: group?.currentLesson || copyMissing(copy) },
+    { label: copy.homework, value: lastHomework?.title || copyMissing(copy) },
+    { label: copy.nextLessonDate, value: formatLessonMoment(student.nextLesson, copy.lang) },
+  ];
   return (
-    <motion.article whileHover={{ y: -4, transition: { duration: 0.12 } }} className="overflow-hidden rounded-[28px] border border-white/80 bg-white/80 shadow-[0_18px_45px_rgba(126,87,194,0.10)]">
-      <div className="bg-gradient-to-r from-white via-pink-50/70 to-purple-50/70 p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-center gap-4">
-            <TeacherAvatar name={student.name} size="xl" />
-            <div className="min-w-0">
-              <div className="font-body text-xs font-900 uppercase text-pink-400">{copy.quickProfile}</div>
-              <h3 className="truncate font-display text-3xl font-black text-purple-700">{student.name}</h3>
-              <p className="font-body text-sm text-purple-400">{student.age || copyMissing(copy)} · {group?.name || copy.individualLessons}</p>
-            </div>
-          </div>
-          <button type="button" onClick={onOpenAnalytics} className="btn-magic px-5 py-3 text-sm text-white">
-            <BarChart3 className="mr-2 inline h-4 w-4" />{copy.openAnalytics}
-          </button>
-        </div>
-      </div>
-      <div className="grid gap-3 p-5 md:grid-cols-2 xl:grid-cols-4">
-        <InfoPill label={copy.currentUnit} value={group?.currentUnit || copyMissing(copy)} />
-        <InfoPill label={copy.currentLesson} value={group?.currentLesson || copyMissing(copy)} />
-        <InfoPill label={copy.homework} value={lastHomework?.title || copyMissing(copy)} />
-        <InfoPill label={copy.nextLessonDate} value={formatLessonMoment(student.nextLesson, copy.lang)} />
-      </div>
-    </motion.article>
+    <article className="teacher-students__profile">
+      <header className="teacher-students__profile-header">
+        <div className="teacher-students__identity"><TeacherAvatar avatarId={student.avatarId} name={student.name} size="lg" /><div><span>{copy.student}</span><h3>{student.name}</h3><p>{student.age || copyMissing(copy)} · {group?.name || copy.individualLessons}</p></div></div>
+        <button type="button" onClick={onOpenAnalytics} className="teacher-students__analytics">{copy.openAnalytics}<ChevronRight size={17} aria-hidden="true" /></button>
+      </header>
+      <dl className="teacher-students__profile-details">{details.map(detail => <div key={detail.label}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>
+      <div className="teacher-students__attendance"><span>{copy.attendance}</span><div aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, student.attendance))}%` }} /></div><strong>{student.attendance}%</strong></div>
+    </article>
   );
 }
 
 function MaterialAccessPanel({ student, workspace, copy, onToggle }: { student: TeacherStudent; workspace: TeacherWorkspace; copy: TeacherCopy; onToggle: (item: TeacherHomework) => void }) {
+  const [selectedType, setSelectedType] = useState('homework');
   const items = workspace.homeworks.filter(item => item.studentId === student.id);
-  const typeMeta: Record<string, { label: string; emoji: string; tone: string }> = {
-    homework: { label: copy.homeworkContent, emoji: '📚', tone: 'border-purple-100 bg-purple-50/50 text-purple-700' },
-    practice: { label: copy.practiceContent, emoji: '🎮', tone: 'border-blue-100 bg-blue-50/50 text-blue-700' },
-    grammar: { label: copy.lang === 'en' ? 'Grammar' : copy.lang === 'ua' ? 'Граматика' : 'Грамматика', emoji: '📝', tone: 'border-yellow-100 bg-yellow-50/60 text-yellow-700' },
-    listening: { label: copy.lang === 'en' ? 'Listening' : copy.lang === 'ua' ? 'Аудіювання' : 'Аудирование', emoji: '🎧', tone: 'border-emerald-100 bg-emerald-50/60 text-emerald-700' },
-    checkpoint: { label: 'Unit Checkpoint', emoji: '🏁', tone: 'border-orange-100 bg-orange-50/60 text-orange-700' },
-  };
-  const groups = Object.entries(typeMeta)
-    .map(([type, meta]) => ({ type, meta, items: items.filter(item => item.type === type) }))
-    .filter(group => group.items.length);
-  return (
-    <section className={cardClass('p-5')}>
-      <div className="mb-4 flex flex-col gap-1">
-        <h3 className="font-display text-2xl font-black text-purple-700">{copy.materialAccess}</h3>
-        <p className="font-body text-sm text-purple-400">{copy.materialAccessDescription}</p>
-      </div>
-      {groups.length ? (
-        <div className="grid gap-3 lg:grid-cols-2">
-          {groups.map(group => (
-            <div key={group.type} className={`rounded-3xl border p-3 ${group.meta.tone}`}>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="font-display text-lg font-black"><span className="mr-1">{group.meta.emoji}</span>{group.meta.label}</div>
-                <div className="font-body text-xs font-900">{group.items.filter(item => item.unlocked).length}/{group.items.length}</div>
-              </div>
-              <div className="space-y-2">
-                {group.items.map(item => (
-                  <motion.div key={item.id} whileHover={{ y: -2, transition: { duration: 0.1 } }} className="flex items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/80 p-3">
-                    <div className="min-w-0">
-                      <div className="truncate font-body text-sm font-900 text-purple-700">{item.title}</div>
-                      <div className="mt-1 flex items-center gap-1.5 font-body text-xs font-900">
-                        {item.unlocked ? <Unlock className="h-3.5 w-3.5 text-emerald-500" /> : <Lock className="h-3.5 w-3.5 text-purple-300" />}
-                        <span className={item.unlocked ? 'text-emerald-600' : 'text-purple-300'}>{item.unlocked ? copy.opened : copy.locked}</span>
-                      </div>
-                    </div>
-                    <button type="button" onClick={() => onToggle(item)} className={compactButton(item.unlocked ? 'red' : 'green')}>
-                      {item.unlocked ? copy.closeAccess : copy.openAccess}
-                    </button>
-                  </motion.div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : <SmallMessage text={copy.noHomeworkText} />}
-    </section>
-  );
-}
-
-function formatLiveEvent(event: LiveEvent, lang: Lang) {
-  const dict = {
-    ru: {
-      lesson_opened: 'открыл урок',
-      task_opened: 'перешёл к заданию',
-      choice_selected: 'выбрал вариант',
-      answer_correct: 'ответил правильно',
-      answer_wrong: 'ошибся',
-      undo: 'отменил действие',
-      lesson_completed: 'завершил урок',
-      teacher_hint: 'учитель отправил подсказку',
-    },
-    ua: {
-      lesson_opened: 'відкрив урок',
-      task_opened: 'перейшов до завдання',
-      choice_selected: 'обрав варіант',
-      answer_correct: 'відповів правильно',
-      answer_wrong: 'помилився',
-      undo: 'скасував дію',
-      lesson_completed: 'завершив урок',
-      teacher_hint: 'учитель надіслав підказку',
-    },
-    en: {
-      lesson_opened: 'opened the lesson',
-      task_opened: 'opened a task',
-      choice_selected: 'selected an option',
-      answer_correct: 'answered correctly',
-      answer_wrong: 'made a mistake',
-      undo: 'undid an action',
-      lesson_completed: 'completed the lesson',
-      teacher_hint: 'teacher sent a hint',
-    },
-  }[lang];
-  return dict[event.event_type as keyof typeof dict] || event.event_type;
-}
-
-function livePayloadSummary(event: LiveEvent) {
-  const payload = event.payload_json || {};
-  if (event.event_type === 'answer_wrong' && payload.expected !== undefined) return `expected ${payload.expected}`;
-  if (event.event_type === 'choice_selected' && payload.index !== undefined) return `${payload.side || 'item'} #${payload.index + 1}`;
-  if (event.event_type === 'task_opened' && payload.mechanic) return String(payload.mechanic);
-  if (event.event_type === 'teacher_hint' && payload.message) return String(payload.message);
-  if (event.event_type === 'lesson_completed' && payload.stars !== undefined) return `+${payload.stars} stars`;
-  return '';
-}
-
-function TeacherLiveLessons({ workspace, copy }: { workspace: TeacherWorkspace; copy: TeacherCopy }) {
-  const [sessions, setSessions] = useState<LiveSession[]>([]);
-  const [events, setEvents] = useState<LiveEvent[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [hint, setHint] = useState('');
-  const [sending, setSending] = useState(false);
-  const studentIds = useMemo(() => new Set(workspace.students.map(student => student.id)), [workspace.students]);
-  const activeSessions = useMemo(
-    () => sessions.filter(session => session.status === 'active' && studentIds.has(session.student_id)),
-    [sessions, studentIds],
-  );
-  const activeSession = activeSessions.find(session => session.id === activeSessionId) || activeSessions[0] || null;
-  const activeSessionEventId = activeSession?.id || null;
-
-  const loadSessions = useCallback(async () => {
-    try {
-      setError('');
-      const list = await listLiveSessions();
-      setSessions(list);
-      const first = list.find(session => session.status === 'active' && studentIds.has(session.student_id));
-      setActiveSessionId(current => {
-        if (!first) return null;
-        return current && list.some(session => session.id === current && session.status === 'active') ? current : first.id;
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '';
-      setError(message ? `${copy.liveNeedsDb} (${message})` : copy.liveNeedsDb);
-    } finally {
-      setLoading(false);
-    }
-  }, [copy.liveNeedsDb, studentIds]);
-
-  const loadEvents = useCallback(async (sessionId: string) => {
-    try {
-      setEvents(await listLiveEvents(sessionId));
-    } catch {
-      setEvents([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadSessions();
-    const unsubscribe = subscribeLiveSessions(() => void loadSessions());
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') void loadSessions();
-    };
-    window.addEventListener('focus', refreshWhenVisible);
-    return () => { window.removeEventListener('focus', refreshWhenVisible); unsubscribe(); };
-  }, [loadSessions]);
-
-  useEffect(() => {
-    if (!activeSessionEventId) {
-      setEvents([]);
-      return;
-    }
-    void loadEvents(activeSessionEventId);
-    const unsubscribe = subscribeLiveSessionEvents(activeSessionEventId, event => {
-      setEvents(prev => [event, ...prev.filter(item => item.id !== event.id)].slice(0, 80));
-    });
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') void loadEvents(activeSessionEventId);
-    };
-    window.addEventListener('focus', refreshWhenVisible);
-    return () => { window.removeEventListener('focus', refreshWhenVisible); unsubscribe(); };
-  }, [activeSessionEventId, loadEvents]);
-
-  const sendHint = async () => {
-    if (!activeSession || !hint.trim()) return;
-    setSending(true);
-    try {
-      await sendTeacherHint(activeSession, hint.trim());
-      setHint('');
-      await loadEvents(activeSession.id);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const nameFor = (session: LiveSession) => {
-    const student = workspace.students.find(item => item.id === session.student_id);
-    return session.student_name || student?.name || copy.student;
-  };
-
-  return (
-    <section className={cardClass('overflow-hidden p-0')}>
-      <div className="relative border-b border-purple-100/70 bg-gradient-to-r from-white via-pink-50 to-sky-50 p-5">
-        <div className="mb-3 inline-flex items-center gap-2 rounded-2xl bg-white px-3 py-1.5 font-body text-xs font-900 uppercase text-pink-500 shadow-sm">
-          <Wifi className="h-4 w-4" /> Realtime
-        </div>
-        <h2 className="font-display text-3xl font-black text-purple-700">{copy.liveLessons}</h2>
-        <p className="mt-1 max-w-2xl font-body text-sm text-purple-400">{copy.liveLessonsDescription}</p>
-        <motion.div whileHover={{ y: -3, transition: { duration: 0.12 } }} className="absolute right-5 top-5 hidden rounded-3xl bg-white/75 px-5 py-3 shadow-sm backdrop-blur sm:block">
-          <div className="font-display text-3xl font-black text-purple-700">{activeSessions.length}</div>
-          <div className="font-body text-xs font-900 uppercase text-purple-300">{copy.activeSessions}</div>
-        </motion.div>
-      </div>
-      {error ? (
-        <div className="m-5 rounded-3xl border border-yellow-200 bg-yellow-50 p-4 font-body text-sm font-700 text-yellow-800">
-          <div className="mb-3">{error}</div>
-          <button type="button" onClick={() => void loadSessions()} className={compactButton('yellow')}><RefreshCw className="h-4 w-4" />{copy.refresh}</button>
-        </div>
-      ) : (
-        <div className="grid gap-4 p-5 lg:grid-cols-[330px_1fr]">
-          <div className="rounded-3xl border border-purple-100 bg-white/65 p-4">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h3 className="font-display text-xl font-black text-purple-700">{copy.activeSessions}</h3>
-              <button type="button" onClick={() => void loadSessions()} className="rounded-2xl bg-purple-100 p-2 text-purple-500 transition hover:bg-purple-200" title={copy.refresh}>
-                <RefreshCw className="h-4 w-4" />
-              </button>
-            </div>
-            {loading ? (
-              <SmallMessage text="..." />
-            ) : activeSessions.length ? (
-              <div className="space-y-2">
-                {activeSessions.map(session => {
-                  const active = activeSession?.id === session.id;
-                  return (
-                    <motion.button
-                      key={session.id}
-                      type="button"
-                      onClick={() => setActiveSessionId(session.id)}
-                      whileHover={{ x: 3, y: -2, transition: { duration: 0.1 } }}
-                      className={`w-full rounded-3xl border p-3 text-left transition-colors ${active ? 'border-pink-200 bg-gradient-to-br from-pink-50 to-purple-50 shadow-sm' : 'border-purple-100 bg-white/80 hover:border-pink-100 hover:bg-pink-50/60'}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="font-body text-sm font-900 text-purple-700">{nameFor(session)}</div>
-                        <span className="rounded-full bg-green-100 px-2.5 py-1 font-body text-[11px] font-900 text-green-600">{session.status}</span>
-                      </div>
-                      <div className="mt-1 truncate font-body text-xs text-purple-400">{session.lesson_title || session.lesson_id}</div>
-                      <div className="mt-2 font-body text-[11px] text-purple-300">{new Date(session.last_seen_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>
-                    </motion.button>
-                  );
-                })}
-              </div>
-            ) : <SmallMessage text={copy.noLiveSessions} />}
-          </div>
-          <div className="space-y-4">
-            <div className="rounded-3xl border border-purple-100 bg-white/65 p-4">
-              <div className="mb-3 flex items-center gap-2">
-                <Lightbulb className="h-5 w-5 text-yellow-500" />
-                <h3 className="font-display text-xl font-black text-purple-700">{copy.childHint}</h3>
-              </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  value={hint}
-                  onChange={event => setHint(event.target.value)}
-                  disabled={!activeSession}
-                  placeholder={copy.childHintPlaceholder}
-                  className="min-h-11 flex-1 rounded-2xl border-2 border-pink-100 bg-white/85 px-4 py-2 font-body text-sm text-purple-700 outline-none transition placeholder:text-purple-300 focus:border-pink-200"
-                />
-                <button type="button" onClick={() => void sendHint()} disabled={!activeSession || !hint.trim() || sending} className="btn-magic px-5 py-2.5 text-sm text-white disabled:opacity-50">
-                  <Send className="mr-2 inline h-4 w-4" />{copy.sendHint}
-                </button>
-              </div>
-            </div>
-            <div className="rounded-3xl border border-purple-100 bg-white/65 p-4">
-              <div className="mb-3 flex items-center gap-2">
-                <Activity className="h-5 w-5 text-pink-400" />
-                <h3 className="font-display text-xl font-black text-purple-700">{copy.activityLog}</h3>
-              </div>
-              {events.length ? (
-                <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-                  {events.map(event => (
-                    <motion.div
-                      key={event.id}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      whileHover={{ x: 3, transition: { duration: 0.1 } }}
-                      className={`rounded-2xl border p-3 ${event.actor_role === 'teacher' ? 'border-yellow-200 bg-yellow-50' : event.event_type === 'answer_wrong' ? 'border-rose-200 bg-rose-50' : event.event_type === 'answer_correct' ? 'border-emerald-200 bg-emerald-50' : 'border-purple-100 bg-white/80'}`}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-start gap-2">
-                          <Eye className="mt-0.5 h-4 w-4 shrink-0 text-purple-400" />
-                          <div className="min-w-0">
-                            <div className="font-body text-sm font-900 text-purple-700">{formatLiveEvent(event, copy.lang)}</div>
-                            {livePayloadSummary(event) && <div className="truncate font-body text-xs text-purple-400">{livePayloadSummary(event)}</div>}
-                          </div>
-                        </div>
-                        <div className="shrink-0 font-body text-[11px] text-purple-300">{new Date(event.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>
-                      </div>
-                    </motion.div>
-                  ))}
-                </div>
-              ) : <SmallMessage text={copy.noLiveEvents} />}
-            </div>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function DashboardActionButton({ emoji, label, onClick }: { emoji: string; label: string; onClick: () => void }) {
-  return (
-    <motion.button
-      type="button"
-      onClick={onClick}
-      whileHover={{ y: -2, scale: 1.02, transition: { duration: 0.1 } }}
-      whileTap={{ scale: 0.96, transition: { duration: 0.05 } }}
-      className="group relative overflow-hidden rounded-full border border-pink-100 bg-white/85 px-4 py-2 font-body text-xs font-900 text-purple-700 shadow-sm transition-colors hover:border-pink-200"
-    >
-      <span className="absolute inset-0 bg-gradient-to-r from-pink-100/70 via-purple-100/60 to-blue-100/60 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
-      <span className="relative z-10 inline-flex items-center gap-2">
-        <span className="transition-transform duration-150 group-hover:-rotate-6 group-hover:scale-110">{emoji}</span>
-        {label}
-      </span>
-    </motion.button>
-  );
-}
-
-function SchedulePage({ workspace, copy, onOpenLesson, onStartLesson, onRequestChange }: { workspace: TeacherWorkspace; copy: typeof copyByLang.ru; onOpenLesson: (lesson: TeacherLesson) => void; onStartLesson: (lesson: TeacherLesson) => void; onRequestChange: (lesson: TeacherLesson) => void }) {
-  const [tab, setTab] = useState<'planned' | 'conducted'>('planned');
-  const [activeControl, setActiveControl] = useState<'planned' | 'conducted' | 'today'>('planned');
-  const [date, setDate] = useState(todayIso());
-  const lessons = workspace.lessons
-    .filter(lesson => (lesson.date || date) === date && lesson.status !== 'completed' && lesson.status !== 'cancelled' && !lesson.isConducted)
-    .sort((a, b) => dateValue(a) - dateValue(b));
-  const conductedGroups = groupedConductedLessons(workspace, copy);
-  const selectedMonth = dateFromIso(date).toLocaleDateString(langLocale(copy.lang), { month: 'long', year: 'numeric' });
-  const selectCalendarDate = (nextDate: string) => {
-    setDate(nextDate);
-    setTab('planned');
-    setActiveControl('planned');
-  };
-  const controls = [
-    { id: 'planned' as const, label: copy.plannedLessons, action: () => { setTab('planned'); setActiveControl('planned'); } },
-    { id: 'conducted' as const, label: copy.conductedLessons, action: () => { setTab('conducted'); setActiveControl('conducted'); } },
-    { id: 'today' as const, label: copy.today, action: () => { setDate(todayIso()); setTab('planned'); setActiveControl('today'); } },
+  const typeMeta = [
+    { type: 'homework', label: copy.homeworkContent },
+    { type: 'practice', label: copy.practiceContent },
+    { type: 'grammar', label: copy.grammarContent },
+    { type: 'listening', label: copy.listeningContent },
+    { type: 'checkpoint', label: copy.lessonTabs['Unit Checkpoint'] },
   ];
+  const groups = typeMeta.map(meta => ({ ...meta, items: items.filter(item => item.type === meta.type) })).filter(group => group.items.length);
+  const activeGroup = groups.find(group => group.type === selectedType) || groups[0];
   return (
-    <div className="space-y-5">
-      <PageTitle title={copy.schedule} description={copy.scheduleDescription} />
-      <section className="grid items-start gap-5 xl:grid-cols-[380px_1fr]">
-        <ScheduleCalendar workspace={workspace} selectedDate={date} copy={copy} onSelectDate={selectCalendarDate} />
-        <div className={cardClass('p-5')}>
-          <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <div className="font-body text-xs font-900 uppercase text-purple-300">{copy.selectedDate}</div>
-              <h2 className="font-display text-2xl font-black text-purple-700">{formatTeacherDate(date, copy.lang, false)}</h2>
-              <p className="font-body text-sm capitalize text-purple-400">{selectedMonth} · {lessons.length} {copy.lessonsOnDate}</p>
-            </div>
-            <div className="flex flex-wrap gap-1.5 rounded-full border border-white/80 bg-white/70 p-1.5 shadow-sm">
-              {controls.map(control => {
-                const active = activeControl === control.id;
-                return (
-                  <motion.button
-                    key={control.id}
-                    type="button"
-                    onClick={control.action}
-                    whileTap={{ scale: 0.96 }}
-                    className={`relative overflow-hidden rounded-full px-4 py-2.5 font-body text-sm font-900 transition hover:-translate-y-0.5 ${active ? 'text-white' : control.id === 'conducted' ? 'text-emerald-600 hover:bg-emerald-50' : 'text-purple-600 hover:bg-pink-50'}`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="teacher-schedule-active-control"
-                        className="absolute inset-0 rounded-full bg-gradient-to-r from-pink-400 to-purple-400 shadow-[0_12px_28px_rgba(236,72,153,0.22)]"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      />
-                    )}
-                    <span className="relative z-10">{control.label}</span>
-                  </motion.button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="font-display text-xl font-black text-purple-700">{tab === 'planned' ? copy.scheduledLessons : copy.conductedLessons}</h3>
-            <span className="rounded-full bg-purple-100 px-3 py-1 font-body text-xs font-900 capitalize text-purple-600">{selectedMonth}</span>
-          </div>
-          {tab === 'planned' ? (
-            <div className="space-y-3">
-              {lessons.length ? lessons.map(lesson => <ScheduleCard key={lesson.id} workspace={workspace} lesson={lesson} copy={copy} onOpen={() => onOpenLesson(lesson)} onStart={() => onStartLesson(lesson)} onRequestChange={() => onRequestChange(lesson)} />) : <CompactEmpty icon={CalendarDays} emoji="🗓️" title={copy.noLessons} description={copy.noLessonsText} />}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {conductedGroups.length ? conductedGroups.map(([label, items]) => (
-                <section key={label} className="rounded-3xl border border-purple-100 bg-white/55 p-4">
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <h4 className="font-display text-lg font-black text-purple-700">{label}</h4>
-                    <span className="rounded-full bg-emerald-100 px-3 py-1 font-body text-xs font-900 text-emerald-700">{items.length}</span>
-                  </div>
-                  <div className="space-y-3">
-                    {items.map(lesson => <ScheduleCard key={lesson.id} workspace={workspace} lesson={lesson} copy={copy} onOpen={() => onOpenLesson(lesson)} onStart={() => onStartLesson(lesson)} onRequestChange={() => onRequestChange(lesson)} />)}
-                  </div>
-                </section>
-              )) : <SmallMessage text={copy.noConductedLessons} />}
-            </div>
-          )}
+    <section className="teacher-students__access">
+      <div className="teacher-students__section-heading"><h3>{copy.materialAccess}</h3><span>{items.length}</span></div>
+      <p className="teacher-students__access-description">{copy.materialAccessDescription}</p>
+      {activeGroup ? <>
+        <div className="teacher-students__material-tabs" role="group" aria-label={copy.materialAccess}>
+          {groups.map(group => <button key={group.type} type="button" aria-pressed={group.type === activeGroup.type} onClick={() => setSelectedType(group.type)}><span>{group.label}</span><b>{group.items.filter(item => item.unlocked).length}/{group.items.length}</b></button>)}
         </div>
-      </section>
-    </div>
+        <div className="teacher-students__material-list" role="group" aria-label={activeGroup.label}>
+          {activeGroup.items.map((item, index) => <div key={item.id} className="teacher-students__material" data-unlocked={item.unlocked}>
+            <span className="teacher-students__material-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+            <div className="teacher-students__material-copy"><h4>{item.title}</h4><span>{activeGroup.label}</span></div>
+            <ContentAccessSwitch
+              checked={item.unlocked}
+              label={`${item.title}: ${item.unlocked ? copy.closeAccess : copy.openAccess}`}
+              status={item.unlocked ? copy.opened : copy.locked}
+              onToggle={() => onToggle(item)}
+            />
+          </div>)}
+        </div>
+      </> : <p className="teacher-students__empty">{copy.noHomeworkText}</p>}
+    </section>
   );
 }
 
-function ScheduleCalendar({ workspace, selectedDate, copy, onSelectDate }: { workspace: TeacherWorkspace; selectedDate: string; copy: TeacherCopy; onSelectDate: (date: string) => void }) {
-  const monthDate = dateFromIso(selectedDate);
-  const days = calendarDays(selectedDate);
-  const monthTitle = monthDate.toLocaleDateString(langLocale(copy.lang), { month: 'long', year: 'numeric' });
-  const weekDays = Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(2026, 6, 20 + index);
-    return day.toLocaleDateString(langLocale(copy.lang), { weekday: 'short' });
-  });
-  const lessonCounts = workspace.lessons.reduce<Record<string, { total: number; completed: number; rescheduled: number }>>((acc, lesson) => {
-    if (!lesson.date) return acc;
-    acc[lesson.date] = acc[lesson.date] || { total: 0, completed: 0, rescheduled: 0 };
-    acc[lesson.date].total += 1;
-    if (lesson.status === 'completed' || lesson.isConducted) acc[lesson.date].completed += 1;
-    if (lesson.status === 'rescheduled') acc[lesson.date].rescheduled += 1;
-    return acc;
-  }, {});
-  const shiftMonth = (direction: -1 | 1) => {
-    const next = dateFromIso(selectedDate);
-    next.setMonth(next.getMonth() + direction);
-    onSelectDate(isoFromDate(next));
-  };
-  return (
-    <div className={cardClass('self-start p-5')}>
-      <div className="mb-5 flex items-center justify-between gap-3">
-        <div>
-          <div className="font-body text-xs font-900 uppercase text-purple-300">{copy.calendar}</div>
-          <h2 className="font-display text-2xl font-black capitalize text-purple-700">{monthTitle}</h2>
-        </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => shiftMonth(-1)} className="flex h-10 w-10 items-center justify-center rounded-2xl border border-purple-100 bg-white/80 text-purple-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-purple-50">
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={() => shiftMonth(1)} className="flex h-10 w-10 items-center justify-center rounded-2xl border border-purple-100 bg-white/80 text-purple-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-purple-50">
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-      <div className="grid grid-cols-7 gap-1.5">
-        {weekDays.map(day => <div key={day} className="pb-2 text-center font-body text-[11px] font-900 uppercase text-purple-300">{day}</div>)}
-        {days.map(day => {
-          const isSelected = day.iso === selectedDate;
-          const isToday = day.iso === todayIso();
-          const stats = lessonCounts[day.iso];
-          const count = stats?.total || 0;
-          const hasCompleted = Boolean(stats?.completed);
-          const hasRescheduled = Boolean(stats?.rescheduled);
-          return (
-            <button
-              key={day.iso}
-              type="button"
-              onClick={() => onSelectDate(day.iso)}
-              className={`relative flex aspect-square min-h-11 flex-col items-center justify-center rounded-2xl border font-body text-sm font-900 transition-all ${
-                isSelected
-                  ? 'border-pink-200 bg-gradient-to-br from-pink-400 to-purple-400 text-white shadow-lg shadow-pink-200/60'
-                  : day.inMonth
-                    ? 'border-purple-100 bg-white/70 text-purple-700 hover:-translate-y-0.5 hover:border-pink-200 hover:bg-pink-50'
-                    : 'border-transparent bg-white/25 text-purple-200 hover:bg-white/55'
-              } ${isToday && !isSelected ? 'ring-2 ring-pink-200' : ''}`}
-            >
-              <span className={hasCompleted ? 'decoration-2 underline-offset-[-3px]' : ''}>{day.number}</span>
-              {hasCompleted && <span className={`absolute left-2 right-2 top-1/2 h-0.5 -rotate-12 rounded-full ${isSelected ? 'bg-white/90' : 'bg-emerald-300/80'}`} />}
-              {count > 0 && (
-                <span className="mt-1 flex items-center gap-1">
-                  <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : hasCompleted ? 'bg-emerald-400' : hasRescheduled ? 'bg-amber-400' : 'bg-pink-400'}`} />
-                  {count > 1 && <span className={`text-[9px] leading-none ${isSelected ? 'text-white' : 'text-purple-400'}`}>{count}</span>}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
+function SchedulePage({ workspace, copy, onOpenLesson, onStartLesson }: { workspace: TeacherWorkspace; copy: typeof copyByLang.ru; onOpenLesson: (lesson: TeacherLesson) => void; onStartLesson: (lesson: TeacherLesson) => void }) {
+  return <TeacherSchedule workspace={workspace} lang={copy.lang} onOpenLesson={onOpenLesson} onStartLesson={onStartLesson} />;
 }
 
 function GroupsPage({ workspace, copy, onOpenGroup }: { workspace: TeacherWorkspace; copy: typeof copyByLang.ru; onOpenGroup: (id: string) => void }) {
   return (
-    <div className="space-y-5">
-      <PageTitle title={copy.groups} description={copy.groupsDescription} />
-      {workspace.groups.length ? (
-        <section className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-          {workspace.groups.map(group => {
-            const nextLesson = workspace.lessons.filter(lesson => lesson.groupId === group.id && isActionableLesson(lesson)).sort((a, b) => dateValue(a) - dateValue(b))[0];
-            return (
-              <article key={group.id} className={cardClass('p-5')}>
-                <div className="mb-4 flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-display text-2xl font-black text-purple-700">{group.name}</h3>
-                    <p className="font-body text-sm text-purple-400">{group.course || copyMissing(copy)} · {group.level || copyMissing(copy)}</p>
-                  </div>
-                  {statusBadge(group.status || 'Active', copy)}
-                </div>
-                <div className="grid gap-2 font-body text-sm text-purple-500">
-                  <InfoLine label={copy.scheduleLabel} value={`${group.weeklyFrequency || 1} / ${copy.week.toLowerCase()}`} />
-                  <InfoLine label={copy.studentsLabel} value={`${group.studentIds.length}/${group.maxSeats || '∞'}`} />
-                  <InfoLine label={copy.currentUnit} value={group.currentUnit || copyMissing(copy)} />
-                  <InfoLine label={copy.currentLesson} value={group.currentLesson || copyMissing(copy)} />
-                  <InfoLine label={copy.nextLessonLabel} value={nextLesson ? formatLessonMoment(nextLesson, copy.lang) : copyMissing(copy)} />
-                </div>
-                <button type="button" onClick={() => onOpenGroup(group.id)} className="mt-5 w-full rounded-2xl bg-gradient-to-r from-pink-400 to-purple-400 px-4 py-3 font-body text-sm font-900 text-white shadow-lg transition hover:-translate-y-0.5">
-                  {copy.openGroupProfile}
-                </button>
-              </article>
-            );
-          })}
-        </section>
-      ) : <CompactEmpty icon={Users} title={copy.noGroups} description={copy.noGroupsText} />}
+    <div className="teacher-groups">
+      {workspace.groups.length ? <section className="teacher-groups__grid" aria-label={copy.groups}>
+        {workspace.groups.map(group => {
+          const nextLesson = workspace.lessons.filter(lesson => lesson.groupId === group.id && isActionableLesson(lesson)).sort((a, b) => dateValue(a) - dateValue(b))[0];
+          const groupStatus = !group.status || group.status.toLowerCase() === 'active' ? 'Active' : group.status;
+          return <article key={group.id} className="teacher-groups__card">
+            <div className="teacher-groups__card-heading"><div><span className="teacher-groups__eyebrow">{copy.groupLabel}</span><h3>{group.name}</h3></div><span className="teacher-groups__status" data-status={(group.status || 'Active').toLowerCase()}><i aria-hidden="true" />{statusLabel(groupStatus, copy)}</span></div>
+            <p className="teacher-groups__course">{group.course || copyMissing(copy)}<span> · </span>{group.level || copyMissing(copy)}</p>
+            <div className="teacher-groups__card-summary"><div><span>{copy.studentsLabel}</span><strong>{group.studentIds.length}<small> / {group.maxSeats || '∞'}</small></strong></div><div><span>{copy.scheduleLabel}</span><strong>{group.weeklyFrequency || 1}<small> / {copy.week.toLowerCase()}</small></strong></div></div>
+            <dl className="teacher-groups__card-details"><div><dt>{copy.currentUnit}</dt><dd>{group.currentUnit || copyMissing(copy)}</dd></div><div><dt>{copy.currentLesson}</dt><dd>{group.currentLesson || copyMissing(copy)}</dd></div></dl>
+            <div className="teacher-groups__card-next"><span>{copy.nextLessonLabel}</span><strong>{nextLesson ? formatLessonMoment(nextLesson, copy.lang) : copyMissing(copy)}</strong></div>
+            <button type="button" onClick={() => onOpenGroup(group.id)} className="teacher-groups__button teacher-groups__button--primary">{copy.openGroupProfile}<ChevronRight size={17} aria-hidden="true" /></button>
+          </article>;
+        })}
+      </section> : <div className="teacher-groups__empty"><h3>{copy.noGroups}</h3><p>{copy.noGroupsText}</p></div>}
     </div>
   );
 }
 
-function GroupProfile({ groupId, workspace, localNotes, onOpenLesson, onSaveNote, copy }: { groupId: string; workspace: TeacherWorkspace; localNotes: LocalNote[]; onOpenLesson: (lesson: TeacherLesson) => void; onSaveNote: (note: Omit<LocalNote, 'id' | 'createdAt'>) => Promise<boolean>; copy: TeacherCopy }) {
+function GroupProfile({ groupId, workspace, localNotes, onOpenLesson, onSaveNote, onBack, copy }: { onBack: () => void; groupId: string; workspace: TeacherWorkspace; localNotes: LocalNote[]; onOpenLesson: (lesson: TeacherLesson) => void; onSaveNote: (note: Omit<LocalNote, 'id' | 'createdAt'>) => Promise<boolean>; copy: TeacherCopy }) {
   const group = workspace.groups.find(item => item.id === groupId);
   const [tab, setTab] = useState<GroupProfileTab>('Overview');
   if (!group) return <CompactEmpty icon={Users} title={copy.groupNotFound} description={copy.groupNotFoundText} />;
   const students = workspace.students.filter(student => group.studentIds.includes(student.id));
   const lessons = workspace.lessons.filter(lesson => lesson.groupId === group.id || group.studentIds.includes(lesson.studentId)).sort((a, b) => dateValue(a) - dateValue(b));
+  const nextLesson = lessons.find(isActionableLesson);
+  const stats = [
+    { label: copy.studentsLabel, value: students.length },
+    { label: copy.scheduledLessons, value: lessons.filter(lesson => lesson.status === 'scheduled').length },
+    { label: copy.unit, value: group.currentUnit || copyMissing(copy) },
+    { label: copy.lesson, value: group.currentLesson || copyMissing(copy) },
+  ];
   return (
-    <div className="space-y-5">
-      <section className={cardClass('p-5')}>
-        <h1 className="font-display text-3xl font-black text-purple-700">{group.name}</h1>
-        <p className="mt-1 font-body text-sm text-purple-400">{group.course || copyMissing(copy)} · {group.level || copyMissing(copy)}</p>
-      </section>
-      <Tabs tabs={['Overview', 'Students', 'Schedule', 'Notes'] as GroupProfileTab[]} active={tab} setActive={value => setTab(value as GroupProfileTab)} getLabel={item => groupTabLabel(item as GroupProfileTab, copy)} />
-      {tab === 'Overview' && (
-        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <MetricCard icon={Users} label={copy.studentsLabel} value={students.length} />
-          <MetricCard icon={CalendarDays} label={copy.upcoming} value={lessons.filter(lesson => lesson.status === 'scheduled').length} />
-          <MetricCard icon={BookOpen} label={copy.unit} value={group.currentUnit || copyMissing(copy)} />
-          <MetricCard icon={MonitorPlay} label={copy.lesson} value={group.currentLesson || copyMissing(copy)} />
-        </section>
-      )}
-      {tab === 'Overview' && <GroupLessonUrlCard group={group} lang={copy.lang} />}
+    <div className="teacher-groups">
+      <header className="teacher-groups__profile-header">
+        <div><span className="teacher-groups__eyebrow">{copy.groupLabel}</span><h1>{group.name}</h1><div className="teacher-groups__tags"><span>{group.course || copyMissing(copy)}</span><span>{group.level || copyMissing(copy)}</span></div></div>
+        <button type="button" onClick={onBack} className="teacher-groups__back"><ChevronLeft size={16} aria-hidden="true" />{copy.groups}</button>
+      </header>
+      <div className="teacher-groups__tabs" role="group" aria-label={group.name}>{(['Overview', 'Students', 'Schedule', 'Notes'] as GroupProfileTab[]).map(item => <button type="button" key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{groupTabLabel(item, copy)}</button>)}</div>
+      {tab === 'Overview' && <>
+        <section className="teacher-groups__stats" aria-label={copy.groupTabs.Overview}>{stats.map(stat => <div key={stat.label}><span>{stat.label}</span><strong data-empty={typeof stat.value === 'string' && stat.value === copyMissing(copy)}>{stat.value}</strong></div>)}</section>
+        <div className="teacher-groups__overview">
+          <section className="teacher-groups__next-lesson">
+            <div className="teacher-groups__section-heading"><h2>{copy.nextLessonLabel}</h2></div>
+            {nextLesson ? <><h3>{lessonTopic(nextLesson, copy)}</h3><p><CalendarDays size={16} aria-hidden="true" />{formatLessonMoment(nextLesson, copy.lang)}</p><span className="teacher-groups__next-type">{lessonTypeLabel(nextLesson, copy)}</span><button type="button" className="teacher-groups__button teacher-groups__button--soft" onClick={() => onOpenLesson(nextLesson)}>{copy.openLesson}<ChevronRight size={17} aria-hidden="true" /></button></> : <p className="teacher-groups__no-next">{copy.noUpcomingGroupLesson}</p>}
+          </section>
+          <GroupLessonUrlCard group={group} lang={copy.lang} />
+        </div>
+      </>}
       {tab === 'Students' && <StudentsList students={students} workspace={workspace} copy={copy} />}
-      {tab === 'Schedule' && <Panel title={copy.groupSchedule}><div className="space-y-2">{lessons.map(lesson => <LessonRow key={lesson.id} workspace={workspace} lesson={lesson} copy={copy} onOpen={() => onOpenLesson(lesson)} />)}</div></Panel>}
+      {tab === 'Schedule' && <section className="teacher-lessons"><div className="teacher-groups__section-heading"><h2>{copy.groupSchedule}</h2><span>{lessons.length}</span></div>{lessons.length ? <div className="teacher-lessons__grid">{lessons.map(lesson => <LessonCard key={lesson.id} workspace={workspace} lesson={lesson} copy={copy} onOpen={() => onOpenLesson(lesson)} />)}</div> : <div className="teacher-groups__empty"><h3>{copy.noLessons}</h3><p>{copy.noLessonsText}</p></div>}</section>}
       {tab === 'Notes' && <NotesComposer target="Group" targetId={group.id} localNotes={localNotes.filter(note => note.target === 'Group' && note.targetId === group.id)} onSaveNote={onSaveNote} copy={copy} />}
     </div>
   );
@@ -2451,54 +2138,83 @@ function GroupLessonUrlCard({ group, lang }: { group: StudentGroup; lang: Lang }
     try {
       await setStudentGroupLessonUrl(group.id, value);
       setMessage({ kind: 'ok', text: text.saved });
-    } catch (error: any) {
-      setMessage({ kind: 'error', text: error?.message?.includes('https') ? text.invalid : String(error?.message || text.invalid) });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error || text.invalid);
+      setMessage({ kind: 'error', text: message.includes('https') ? text.invalid : message });
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <section className={cardClass('p-5')}>
-      <h3 className="font-display text-lg font-black text-purple-700">{text.title}</h3>
-      <p className="mt-1 font-body text-sm text-purple-400">{text.hint}</p>
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+    <section className="teacher-groups__url">
+      <h3 className="teacher-groups__url-title">{text.title}</h3>
+      <p className="teacher-groups__url-hint">{text.hint}</p>
+      <div className="teacher-groups__url-controls">
         <input
           type="url"
+          aria-label={text.title}
+          disabled={saving}
           value={value}
           onChange={event => setValue(event.target.value)}
           placeholder="https://meet.google.com/xxx-xxxx-xxx"
-          className="flex-1 rounded-2xl border border-purple-200 bg-white/80 px-4 py-2.5 font-body text-sm text-purple-700 outline-none focus:border-purple-400 dark:bg-slate-900/60"
+          className="teacher-groups__url-input"
         />
         <button type="button" onClick={save} disabled={saving}
-          className="rounded-2xl bg-gradient-to-r from-pink-400 to-purple-400 px-5 py-2.5 font-body text-sm font-900 text-white shadow-lg transition hover:-translate-y-0.5 disabled:opacity-60">
-          {text.save}
+          className="teacher-groups__button teacher-groups__button--primary" aria-busy={saving}>
+          {saving && <LoaderCircle size={16} className="teacher-groups__spinner" aria-hidden="true" />}{text.save}
         </button>
       </div>
-      {message && <p className={`mt-2 font-body text-sm ${message.kind === 'ok' ? 'text-emerald-500' : 'text-rose-500'}`}>{message.text}</p>}
+      {message && <p className="teacher-groups__url-message" data-kind={message.kind} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</p>}
     </section>
   );
 }
 
 function LessonsPage({ workspace, copy, onOpenLesson, onStartLesson }: { workspace: TeacherWorkspace; copy: typeof copyByLang.ru; onOpenLesson: (lesson: TeacherLesson) => void; onStartLesson: (lesson: TeacherLesson) => void }) {
-  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'planned' | 'completed'>('all');
+  const matchesFilter = (lesson: TeacherLesson, value: typeof filter) => {
+    const status = lessonStatus(lesson);
+    return value === 'all' || (value === 'completed' ? status === 'Completed' : status !== 'Completed' && status !== 'Cancelled');
+  };
+  const tabs = [
+    { id: 'all' as const, label: copy.allLessons },
+    { id: 'planned' as const, label: copy.plannedLessons },
+    { id: 'completed' as const, label: copy.conductedLessons },
+  ];
   const lessons = workspace.lessons
-    .filter(lesson => `${lesson.topic} ${lesson.title} ${lessonTarget(workspace, lesson)}`.toLowerCase().includes(query.toLowerCase()))
+    .filter(lesson => matchesFilter(lesson, filter))
     .sort((a, b) => dateValue(a) - dateValue(b));
   return (
-    <div className="space-y-5">
-      <PageTitle title={copy.lessons} description={copy.lessonsDescription} />
-      <FilterSearch value={query} onChange={setQuery} placeholder={copy.searchLessons} />
-      <section className="grid gap-4 xl:grid-cols-2">
-        {lessons.length ? lessons.map(lesson => <LessonCard key={lesson.id} workspace={workspace} lesson={lesson} copy={copy} onOpen={() => onOpenLesson(lesson)} onStart={() => onStartLesson(lesson)} />) : <CompactEmpty icon={BookOpen} title={copy.noLessons} description={copy.noLessonsText} />}
-      </section>
+    <div className="teacher-lessons">
+      <div className="teacher-lessons__toolbar">
+        <div className="teacher-lessons__tabs" role="group" aria-label={copy.lessons}>
+          {tabs.map(({ id, label }) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}><span>{label}</span><b>{workspace.lessons.filter(lesson => matchesFilter(lesson, id)).length}</b></button>)}
+        </div>
+      </div>
+      {lessons.length ? <section className="teacher-lessons__grid" aria-label={copy.lessons}>
+        {lessons.map(lesson => <LessonCard key={lesson.id} workspace={workspace} lesson={lesson} copy={copy} onOpen={() => onOpenLesson(lesson)} onStart={() => onStartLesson(lesson)} />)}
+      </section> : <div className="teacher-lessons__empty" role="status">
+        <div><BookOpen size={30} aria-hidden="true" /></div>
+        <h3>{copy.noLessons}</h3>
+        <p>{filter !== 'all' ? copy.lessonsFilterEmpty : copy.noLessonsText}</p>
+        {filter !== 'all' && <button type="button" onClick={() => setFilter('all')}>{copy.resetLessonFilters}<ChevronRight size={16} aria-hidden="true" /></button>}
+      </div>}
     </div>
   );
 }
 
 function LessonWorkspace({ workspace, lesson, tab, setTab, attendanceDraft, setAttendanceDraft, onClose, onFinish, copy }: { workspace: TeacherWorkspace; lesson: TeacherLesson; tab: LessonWorkspaceTab; setTab: (tab: LessonWorkspaceTab) => void; attendanceDraft: Record<string, AttendanceStatus>; setAttendanceDraft: (value: Record<string, AttendanceStatus>) => void; onClose: () => void; onFinish: (draft: LessonCompletionDraft) => Promise<boolean>; copy: TeacherCopy }) {
+  useEffect(() => {
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousRootOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousRootOverflow;
+    };
+  }, []);
   const students = useMemo(() => studentsForLesson(workspace, lesson), [lesson, workspace]);
-  const group = groupForLesson(workspace, lesson);
   const status = lessonStatus(lesson);
   const completed = status === 'Completed';
   const readOnly = completed;
@@ -2544,6 +2260,13 @@ function LessonWorkspace({ workspace, lesson, tab, setTab, attendanceDraft, setA
   const startedAtMs = lesson.startedAt ? new Date(lesson.startedAt).getTime() : null;
   const completedAtMs = lesson.completedAt ? new Date(lesson.completedAt).getTime() : null;
   const elapsedSeconds = startedAtMs ? Math.max(0, Math.round(((completedAtMs || nowMs) - startedAtMs) / 1000)) : 0;
+  const course = lessonCourse(workspace, lesson);
+  const lessonDetails = [
+    { label: copy.course, value: course === missingValue.en ? copyMissing(copy) : course },
+    { label: copy.unit, value: lessonUnit(workspace, lesson, copy) },
+    { label: copy.lesson, value: lessonNumberValue(workspace, lesson, copy) },
+    { label: copy.duration, value: lesson.startedAt ? formatElapsedLessonTime(elapsedSeconds) : `${lesson.durationMinutes || 50} ${copy.minutesShort}` },
+  ];
   const submitResult = async () => {
     const saved = await onFinish(draft);
     if (saved) setResultOpen(false);
@@ -2570,7 +2293,7 @@ function LessonWorkspace({ workspace, lesson, tab, setTab, attendanceDraft, setA
     <AnimatePresence>
       {resultOpen && (
         <motion.div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-purple-950/20 px-4 py-6 backdrop-blur-sm"
+          className="app-modal-backdrop teacher-lesson-workspace teacher-lesson-workspace__result-overlay"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -2578,15 +2301,22 @@ function LessonWorkspace({ workspace, lesson, tab, setTab, attendanceDraft, setA
           <motion.section
             role="dialog"
             aria-modal="true"
+            aria-label={copy.completeLessonTitle}
             initial={{ opacity: 0, y: 18, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
-            className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-white/80 bg-white p-5 shadow-2xl"
+            className="teacher-lesson-workspace__result-dialog"
           >
-            <LessonResultForm draft={draft} setDraft={setDraft} readOnly={completed} copy={copy} result={lesson.result} students={students} elapsedSeconds={elapsedSeconds} />
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => setResultOpen(false)} className={compactButton('purple')}>{copy.close}</button>
-              {!completed && <button type="button" onClick={submitResult} className="btn-magic px-5 py-2.5 text-sm text-white">{copy.save}</button>}
+            <header className="teacher-lesson-workspace__result-heading">
+              <div><h3>{copy.completeLessonTitle}</h3><p>{completed ? copy.readOnlyCompleted : copy.completeLessonDescription}</p></div>
+              <button type="button" className="teacher-lesson-workspace__result-close" aria-label={copy.close} onClick={() => setResultOpen(false)}><X size={20} aria-hidden="true" /></button>
+            </header>
+            <div className="teacher-lesson-workspace__result-scroll">
+              <LessonResultForm draft={draft} setDraft={setDraft} readOnly={completed} copy={copy} result={lesson.result} students={students} elapsedSeconds={elapsedSeconds} />
+            </div>
+            <div className="teacher-lesson-workspace__result-actions">
+              <button type="button" onClick={() => setResultOpen(false)} className="teacher-lesson-workspace__button teacher-lesson-workspace__button--soft">{copy.close}</button>
+              {!completed && <button type="button" onClick={submitResult} className="teacher-lesson-workspace__button teacher-lesson-workspace__button--primary">{copy.save}</button>}
             </div>
           </motion.section>
         </motion.div>
@@ -2594,77 +2324,38 @@ function LessonWorkspace({ workspace, lesson, tab, setTab, attendanceDraft, setA
     </AnimatePresence>
   );
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-purple-950/25 p-3 backdrop-blur-sm">
-      <motion.section initial={{ opacity: 0, y: 24, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16, scale: 0.98 }} className="mx-auto max-w-[1500px] overflow-hidden rounded-3xl border border-white/80 bg-white/95 shadow-2xl">
-        <header className="sticky top-0 z-10 border-b border-purple-100 bg-white/92 p-4 backdrop-blur-xl">
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div>
-              <h1 className="font-display text-2xl font-black text-purple-700">{lessonTarget(workspace, lesson)}</h1>
-              <p className="font-body text-sm capitalize text-purple-400">{lessonTopic(lesson, copy)} · {lessonDateLabel(lesson, copy)}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <span className="rounded-full bg-purple-100 px-3 py-1 font-body text-xs font-900 text-purple-700">{lessonCourse(workspace, lesson)}</span>
-                <span className="rounded-full bg-pink-50 px-3 py-1 font-body text-xs font-900 text-pink-600">{copy.unit}: {lessonUnit(workspace, lesson, copy)}</span>
-                <span className="rounded-full bg-blue-50 px-3 py-1 font-body text-xs font-900 text-blue-600">{copy.lesson}: {lessonNumberValue(workspace, lesson, copy)}</span>
-                <span className="rounded-full bg-emerald-50 px-3 py-1 font-body text-xs font-900 text-emerald-600">{copy.duration}: {lesson.startedAt ? formatElapsedLessonTime(elapsedSeconds) : `${lesson.durationMinutes || 50} ${copy.minutesShort}`}</span>
-                {group && <span className="rounded-full bg-emerald-50 px-3 py-1 font-body text-xs font-900 text-emerald-600">{group.name}</span>}
-              </div>
+    <div className="app-modal-backdrop teacher-lesson-workspace teacher-lesson-workspace__overlay">
+      <motion.section role="dialog" aria-modal="true" aria-label={`${copy.lesson}: ${lessonTopic(lesson, copy)}`} initial={{ opacity: 0, y: 20, scale: 0.99 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.99 }} className="teacher-lesson-workspace__dialog">
+        <header className="teacher-lesson-workspace__header">
+          <div className="teacher-lesson-workspace__header-top">
+            <div className="teacher-lesson-workspace__identity">
+              <span className="teacher-lesson-workspace__eyebrow">{lessonTypeLabel(lesson, copy)}</span>
+              <h1>{lessonTarget(workspace, lesson)}</h1>
+              <p>{lessonTopic(lesson, copy)}<span aria-hidden="true"> · </span>{lessonDateLabel(lesson, copy)}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {statusBadge(status, copy)}
-              {canFinish ? (
-                <button type="button" onClick={() => setResultOpen(true)} className="btn-magic px-4 py-2.5 text-sm text-white"><CheckCircle2 className="mr-1 inline h-4 w-4" />{copy.finishLesson}</button>
-              ) : null}
-              <motion.button type="button" onClick={onClose} whileHover={{ y: -2, scale: 1.02, transition: { duration: 0.12 } }} whileTap={{ scale: 0.96, transition: { duration: 0.06 } }} className="group relative overflow-hidden rounded-full border border-purple-100 bg-white px-4 py-2.5 font-body text-sm font-900 text-purple-700 shadow-sm transition-colors hover:border-pink-200">
-                <span className="absolute inset-0 bg-gradient-to-r from-pink-50 via-white to-purple-50 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
-                <span className="relative z-10 inline-flex items-center gap-2">
-                  <span className="grid h-6 w-6 place-items-center rounded-full bg-purple-50 text-purple-600 transition-all duration-150 group-hover:bg-pink-100 group-hover:text-pink-600 group-hover:rotate-90">
-                    <X className="h-4 w-4" />
-                  </span>
-                  {copy.close}
-                </span>
-              </motion.button>
+            <div className="teacher-lesson-workspace__header-actions">
+              <span className="teacher-lesson-workspace__status" data-status={status}><i aria-hidden="true" />{statusLabel(status, copy)}</span>
+              {canFinish && <button type="button" onClick={() => setResultOpen(true)} className="teacher-lesson-workspace__button teacher-lesson-workspace__button--primary">{copy.finishLesson}</button>}
+              <button type="button" onClick={onClose} className="teacher-lesson-workspace__button teacher-lesson-workspace__button--close" aria-label={copy.close}><X size={19} aria-hidden="true" /><span>{copy.close}</span></button>
             </div>
           </div>
+          <dl className="teacher-lesson-workspace__meta">{lessonDetails.map(detail => <div key={detail.label}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>
         </header>
-        <div className="grid items-start gap-4 p-4 xl:grid-cols-[220px_1fr_320px]">
-          <aside className="space-y-2">
-            {sections.length ? sections.map(section => (
-              <motion.button key={section.id} type="button" onClick={() => setTab(section.id)} whileHover={{ x: 4 }} whileTap={{ scale: 0.98 }} className={`relative flex w-full items-center gap-3 overflow-hidden rounded-3xl px-4 py-3 text-left font-body text-sm font-900 transition-all ${selectedSection?.id === section.id ? 'text-white shadow-lg' : 'bg-white/70 text-purple-600 hover:bg-pink-50'}`}>
-                {selectedSection?.id === section.id && <motion.span layoutId="lesson-workspace-tab" className="absolute inset-0 rounded-3xl bg-gradient-to-r from-pink-400 to-purple-400" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
-                <span className="relative z-10 text-lg">{sectionEmoji(section)}</span>
-                <span className="relative z-10">{sectionDisplayLabel(section, copy)}</span>
-              </motion.button>
-            )) : <SmallMessage text={copy.noAssignedSections} />}
-          </aside>
-          <main className={cardClass('p-5')}>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="font-display text-2xl font-black text-purple-700">{selectedSection ? sectionDisplayLabel(selectedSection, copy) : copy.lessonStructure}</h2>
-              <motion.button type="button" onClick={() => void openAssignedMaterial(selectedSection)} disabled={!selectedSection?.materialUrl && !selectedSection?.sourceLessonId} whileHover={{ y: -2, scale: 1.01, transition: { duration: 0.12 } }} whileTap={{ scale: 0.97, transition: { duration: 0.06 } }} className="group relative overflow-hidden rounded-full border border-pink-200 bg-white px-4 py-2.5 font-body text-xs font-900 text-purple-700 shadow-[0_10px_24px_rgba(168,85,247,0.12)] transition-colors hover:border-pink-300 disabled:cursor-not-allowed disabled:opacity-45">
-                <span className="absolute inset-0 bg-gradient-to-r from-pink-100/80 via-purple-100/80 to-blue-100/80 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
-                <span className="relative z-10 inline-flex items-center gap-2">
-                  <span className="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-pink-400 to-purple-400 text-white shadow-sm transition-transform duration-150 group-hover:rotate-6 group-hover:scale-105">
-                    <ExternalLink className="h-4 w-4" />
-                  </span>
-                  {copy.openAssignedMaterial}
-                </span>
-              </motion.button>
-            </div>
-            <LessonContentPanel section={selectedSection} lesson={lesson} copy={copy} draft={draft} setDraft={setDraft} readOnly={completed} onOpenMaterial={openAssignedMaterial} />
+        <div className="teacher-lesson-workspace__body">
+          <main className="teacher-lesson-workspace__materials">
+            <div className="teacher-lesson-workspace__panel-heading"><h2>{copy.materials}</h2><span>{sections.length}</span></div>
+            {sections.length > 0 && <div className="teacher-lesson-workspace__tabs" role="group" aria-label={copy.lessonStructure}>
+              {sections.map((section, index) => <button key={section.id} type="button" aria-pressed={selectedSection?.id === section.id} onClick={() => setTab(section.id)}><span>{String(index + 1).padStart(2, '0')}</span>{sectionDisplayLabel(section, copy)}</button>)}
+            </div>}
+            <LessonContentPanel section={selectedSection} lesson={lesson} copy={copy} onOpenMaterial={openAssignedMaterial} />
           </main>
-          <aside className={cardClass('p-4')}>
-            <h2 className="mb-4 font-display text-xl font-black text-purple-700">{copy.studentsLabel}</h2>
-            {readOnly && <div className="mb-3 rounded-2xl border border-emerald-100 bg-emerald-50 px-3 py-2 font-body text-xs font-900 text-emerald-700">{copy.readOnlyCompleted}</div>}
-            <div className="space-y-3">
-              {students.map(student => (
-                <AttendanceStudentCard
-                  key={student.id}
-                  student={student}
-                  value={attendanceDraft[student.id] || 'present'}
-                  copy={copy}
-                  readOnly={readOnly}
-                  onChange={status => setAttendanceDraft({ ...attendanceDraft, [student.id]: status })}
-                />
-              ))}
+          <aside className="teacher-lesson-workspace__students">
+            <div className="teacher-lesson-workspace__panel-heading"><h2>{copy.studentsLabel}</h2><span>{students.length}</span></div>
+            <p className="teacher-lesson-workspace__attendance-label">{copy.attendance}</p>
+            {readOnly && <div className="teacher-lesson-workspace__readonly"><CheckCircle2 size={17} aria-hidden="true" /><p>{copy.readOnlyCompleted}</p></div>}
+            <div className="teacher-lesson-workspace__student-list">
+              {students.map(student => <AttendanceStudentCard key={student.id} student={student} value={attendanceDraft[student.id] || 'present'} copy={copy} readOnly={readOnly} onChange={status => setAttendanceDraft({ ...attendanceDraft, [student.id]: status })} />)}
+              {!students.length && <p className="teacher-lesson-workspace__empty">{copyMissing(copy)}</p>}
             </div>
           </aside>
         </div>
@@ -2681,22 +2372,6 @@ function LessonWorkspace({ workspace, lesson, tab, setTab, attendanceDraft, setA
       {typeof document !== 'undefined' ? createPortal(resultDialog, document.body) : resultDialog}
     </div>
   );
-}
-
-function sectionEmoji(section: LessonStructureSection) {
-  if (section.id === 'teacher-comment') return '💬';
-  if (section.id === 'interactive-tasks') return '🧩';
-  const icons: Record<LessonStructureSection['kind'], string> = {
-    theory: '📘',
-    class_task: '🧩',
-    practice: '🎯',
-    homework: '📚',
-    grammar: '📝',
-    listening: '🎧',
-    checkpoint: '🏁',
-    custom: '✨',
-  };
-  return icons[section.kind] || '✨';
 }
 
 function sectionDisplayLabel(section: LessonStructureSection, copy: TeacherCopy) {
@@ -2722,94 +2397,66 @@ function lessonWorkspaceSections(lesson: TeacherLesson, copy: TeacherCopy): Less
     }));
 }
 
-function sectionTone(section?: LessonStructureSection | null) {
-  if (section?.kind === 'theory') return 'from-blue-50 to-purple-50 border-blue-100 text-blue-600';
-  if (section?.kind === 'practice') return 'from-emerald-50 to-cyan-50 border-emerald-100 text-emerald-600';
-  if (section?.kind === 'homework') return 'from-pink-50 to-purple-50 border-pink-100 text-pink-600';
-  if (section?.kind === 'grammar') return 'from-yellow-50 to-amber-50 border-yellow-100 text-yellow-700';
-  if (section?.kind === 'listening') return 'from-cyan-50 to-blue-50 border-cyan-100 text-cyan-700';
-  if (section?.kind === 'checkpoint') return 'from-amber-50 to-pink-50 border-amber-100 text-amber-600';
-  return 'from-purple-50 to-pink-50 border-purple-100 text-purple-600';
-}
-
-function LessonContentPanel({ section, lesson, copy, draft, setDraft, readOnly, onOpenMaterial }: { section: LessonStructureSection | null; lesson: TeacherLesson; copy: TeacherCopy; draft: LessonCompletionDraft; setDraft: (draft: LessonCompletionDraft) => void; readOnly: boolean; onOpenMaterial: (section: LessonStructureSection | null) => Promise<void> }) {
+function LessonContentPanel({ section, lesson, copy, onOpenMaterial }: { section: LessonStructureSection | null; lesson: TeacherLesson; copy: TeacherCopy; onOpenMaterial: (section: LessonStructureSection | null) => Promise<void> }) {
   const cards = section ? lessonSectionCards(section, copy) : [];
+  const canOpen = Boolean(section?.materialUrl || section?.sourceLessonId);
   return (
-    <div className="rounded-3xl border border-purple-100 bg-gradient-to-br from-white via-pink-50/45 to-purple-50/55 p-5">
-      <div className="mb-3 font-body text-xs font-900 uppercase text-purple-300">{copy.lessonStructure}</div>
-      <h3 className="font-display text-3xl font-black text-purple-700">{lessonTopic(lesson, copy)}</h3>
-      {section ? (
-      <div className="mt-5 grid gap-3 md:grid-cols-2">
-        {(section.adminNote || section.materialUrl) && (
-          <div className="rounded-3xl border border-white/80 bg-white/80 p-4 md:col-span-2">
-            {section.adminNote && <p className="font-body text-sm text-purple-500">{section.adminNote}</p>}
-            {section.materialUrl && <a href={section.materialUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex rounded-full bg-purple-100 px-3 py-1 font-body text-xs font-900 text-purple-700">{copy.openAssignedMaterial}</a>}
-          </div>
-        )}
-        {cards.map(card => (
-          <motion.button
-            key={card.id}
-            type="button"
-            onClick={() => void onOpenMaterial(section)}
-            disabled={!section?.materialUrl && !section?.sourceLessonId}
-            whileHover={{ y: -3, scale: 1.008, transition: { duration: 0.12 } }}
-            whileTap={{ scale: 0.985, transition: { duration: 0.06 } }}
-            className={`rounded-3xl border bg-gradient-to-br p-5 text-left shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${card.tone}`}
-          >
-            <div className="mb-4 text-3xl">{card.emoji}</div>
-            <div className="font-display text-xl font-black text-purple-700">{card.title}</div>
-            {card.description && <div className="mt-1 font-body text-xs font-900 uppercase text-purple-300">{card.description}</div>}
-            <div className="mt-3 inline-flex rounded-full bg-white/75 px-3 py-1 font-body text-xs font-900">{copy.openContent}</div>
-          </motion.button>
-        ))}
-        {!section.tasks.length && section.kind === 'custom' && section.id !== 'teacher-comment' && <SmallMessage text={copy.noTasksInSection} />}
-      </div>
-      ) : <SmallMessage text={copy.noAssignedSections} />}
+    <div className="teacher-lesson-workspace__content">
+      {section ? <>
+        <div className="teacher-lesson-workspace__content-heading">
+          <div><span className="teacher-lesson-workspace__eyebrow">{sectionDisplayLabel(section, copy)}</span><h3>{lessonTopic(lesson, copy)}</h3></div>
+          <button type="button" disabled={!canOpen} onClick={() => void onOpenMaterial(section)} className="teacher-lesson-workspace__button teacher-lesson-workspace__button--soft">{copy.openAssignedMaterial}<ExternalLink size={16} aria-hidden="true" /></button>
+        </div>
+        {section.adminNote && <p className="teacher-lesson-workspace__note">{section.adminNote}</p>}
+        <div className="teacher-lesson-workspace__resources">
+          {cards.map((card, index) => <button key={card.id} type="button" onClick={() => void onOpenMaterial(section)} disabled={!canOpen} className="teacher-lesson-workspace__resource">
+            <span className="teacher-lesson-workspace__resource-number">{String(index + 1).padStart(2, '0')}</span>
+            <span className="teacher-lesson-workspace__resource-copy"><strong>{card.title}</strong>{card.description && <small>{card.description}</small>}</span>
+            <span className="teacher-lesson-workspace__resource-open">{copy.openContent}<ChevronRight size={17} aria-hidden="true" /></span>
+          </button>)}
+          {!section.tasks.length && section.kind === 'custom' && section.id !== 'teacher-comment' && <p className="teacher-lesson-workspace__empty">{copy.noTasksInSection}</p>}
+        </div>
+      </> : <p className="teacher-lesson-workspace__empty">{copy.noAssignedSections}</p>}
     </div>
   );
 }
 
 function lessonSectionCards(section: LessonStructureSection, copy: TeacherCopy) {
-  const baseTone = sectionTone(section);
   if (section.id === 'interactive-tasks') {
-    const taskCards = section.tasks.map((task, index) => ({
+    const taskCards = section.tasks.map(task => ({
       id: task.id,
-      emoji: index === 0 ? '🧩' : '🎮',
       title: task.title || copy.interactiveTask,
-      tone: 'from-cyan-50 to-blue-50 border-cyan-100 text-blue-600',
       description: task.mechanicType.replace(/_/g, ' '),
     }));
-    return taskCards.length ? taskCards : [{ id: `${section.id}-interactive-empty`, emoji: '🧩', title: copy.interactiveTasks, tone: 'from-cyan-50 to-blue-50 border-cyan-100 text-blue-600', description: copy.noTasksInSection }];
+    return taskCards.length ? taskCards : [{ id: `${section.id}-interactive-empty`, title: copy.interactiveTasks, description: copy.noTasksInSection }];
   }
   if (section.kind === 'theory') {
-    return [{ id: `${section.id}-theory`, emoji: '📘', title: copy.theoryContent, tone: baseTone, description: section.label }];
+    return [{ id: `${section.id}-theory`, title: copy.theoryContent, description: section.label }];
   }
   if (section.kind === 'class_task') {
-    return [{ id: `${section.id}-lesson-task`, emoji: '📝', title: copy.lessonTaskContent, tone: 'from-purple-50 to-pink-50 border-purple-100 text-purple-600', description: section.label }];
+    return [{ id: `${section.id}-lesson-task`, title: copy.lessonTaskContent, description: section.label }];
   }
   if (section.kind === 'practice') {
-    return [{ id: `${section.id}-practice`, emoji: '🎯', title: copy.practiceContent, tone: baseTone, description: section.label }];
+    return [{ id: `${section.id}-practice`, title: copy.practiceContent, description: section.label }];
   }
   if (section.kind === 'homework') {
-    return [{ id: `${section.id}-homework`, emoji: '📚', title: copy.homeworkContent, tone: baseTone, description: section.label }];
+    return [{ id: `${section.id}-homework`, title: copy.homeworkContent, description: section.label }];
   }
   if (section.kind === 'grammar') {
-    return [{ id: `${section.id}-grammar`, emoji: '📝', title: copy.grammarContent, tone: baseTone, description: section.label }];
+    return [{ id: `${section.id}-grammar`, title: copy.grammarContent, description: section.label }];
   }
   if (section.kind === 'listening') {
-    return [{ id: `${section.id}-listening`, emoji: '🎧', title: copy.listeningContent, tone: baseTone, description: section.label }];
+    return [{ id: `${section.id}-listening`, title: copy.listeningContent, description: section.label }];
   }
   if (section.kind === 'checkpoint') {
-    return [{ id: `${section.id}-checkpoint`, emoji: '🏁', title: copy.lessonTabs['Unit Checkpoint'], tone: baseTone, description: section.label }];
+    return [{ id: `${section.id}-checkpoint`, title: copy.lessonTabs['Unit Checkpoint'], description: section.label }];
   }
-  const taskCards = section.tasks.map((task, index) => ({
+  const taskCards = section.tasks.map(task => ({
     id: task.id,
-    emoji: index === 0 ? '🧩' : '📝',
     title: task.title || copy.interactiveTask,
-    tone: 'from-cyan-50 to-blue-50 border-cyan-100 text-blue-600',
     description: task.mechanicType.replace(/_/g, ' '),
   }));
-  return taskCards.length ? taskCards : [{ id: `${section.id}-custom`, emoji: '✨', title: section.label || copy.assignedContentPreview, tone: baseTone, description: '' }];
+  return taskCards.length ? taskCards : [{ id: `${section.id}-custom`, title: section.label || copy.assignedContentPreview, description: '' }];
 }
 
 function formatElapsedLessonTime(totalSeconds: number) {
@@ -2825,36 +2472,31 @@ function LessonResultForm({ draft, setDraft, readOnly, copy, result, students, e
   const savedDurationSeconds = Number(result?.payload?.actual_duration_seconds || 0);
   const visibleDuration = savedDurationSeconds || elapsedSeconds;
   return (
-    <section className="mt-4 rounded-3xl border border-purple-100 bg-white/70 p-5">
-      <div className="mb-4">
-        <h3 className="font-display text-2xl font-black text-purple-700">{copy.completeLessonTitle}</h3>
-        <p className="font-body text-sm text-purple-400">{readOnly ? copy.readOnlyCompleted : copy.completeLessonDescription}</p>
-      </div>
-      <div className="grid gap-3">
+    <section className="teacher-lesson-workspace__result-form">
+      <div className="teacher-lesson-workspace__fields">
         {visibleDuration > 0 && (
-          <div className="rounded-3xl border border-emerald-100 bg-emerald-50 px-4 py-3 font-body text-sm font-900 text-emerald-700">
+          <div className="teacher-lesson-workspace__duration">
             {copy.duration}: {formatElapsedLessonTime(visibleDuration)}
           </div>
         )}
         <ResultField label={copy.whatCovered} value={draft.summary} readOnly={readOnly} onChange={value => update('summary', value)} />
-        <div>
-          <span className="mb-1 block font-body text-xs font-900 uppercase text-purple-300">{copy.result}</span>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {students.map(student => (
-              <label key={student.id} className="rounded-3xl border border-purple-100 bg-white/85 p-3">
-                <span className="mb-2 block truncate font-body text-sm font-900 text-purple-700">{student.name}</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={5}
-                  step={0.5}
-                  value={draft.grades[student.id] ?? 5}
-                  readOnly={readOnly}
-                  onChange={event => updateGrade(student.id, Number(event.target.value))}
-                  className="h-10 w-full rounded-2xl border-2 border-pink-100 bg-white px-3 font-body text-sm font-900 text-purple-700 outline-none focus:border-pink-200"
-                />
-              </label>
-            ))}
+        <div className="teacher-lesson-workspace__grade-section">
+          <span className="teacher-lesson-workspace__field-label">{copy.result}</span>
+          <div className="teacher-lesson-workspace__grades">
+            {students.map(student => {
+              const score = draft.grades[student.id] ?? 5;
+              const scoreLabel = score.toLocaleString(langLocale(copy.lang));
+              return <div key={student.id} className="teacher-lesson-workspace__grade">
+                <span className="teacher-lesson-workspace__grade-student"><TeacherAvatar avatarId={student.avatarId} name={student.name} size="sm" /><span>{student.name}</span></span>
+                <div className="teacher-lesson-workspace__grade-picker">
+                  <div className="teacher-lesson-workspace__grade-scale">
+                    <input type="range" min={0} max={5} step={0.5} value={score} disabled={readOnly} aria-label={`${copy.result}: ${student.name}`} aria-valuetext={`${scoreLabel} / 5`} style={{ '--grade-fill': `${score * 20}%` } as React.CSSProperties} onChange={event => updateGrade(student.id, Number(event.target.value))} />
+                    <div className="teacher-lesson-workspace__grade-ticks" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map(mark => <span key={mark} data-filled={mark <= score}>{mark}</span>)}</div>
+                  </div>
+                  <span className="teacher-lesson-workspace__grade-value" aria-hidden="true"><strong>{scoreLabel}</strong><small>/ 5</small></span>
+                </div>
+              </div>;
+            })}
           </div>
         </div>
         <ResultField label={copy.teacherComment} value={draft.teacherComment} readOnly={readOnly} onChange={value => update('teacherComment', value)} />
@@ -2862,377 +2504,216 @@ function LessonResultForm({ draft, setDraft, readOnly, copy, result, students, e
         <ResultField label={copy.carryOver} value={draft.carryOverToNextLesson} readOnly={readOnly} onChange={value => update('carryOverToNextLesson', value)} />
         <ResultField label={`${copy.noteTargets.Admin}: ${copy.notes}`} value={draft.adminNote} readOnly={readOnly} onChange={value => update('adminNote', value)} />
       </div>
-      {result?.updatedAt && <div className="mt-3 font-body text-xs font-900 text-purple-300">{formatTeacherDate(result.updatedAt, copy.lang, true)}</div>}
+      {result?.updatedAt && <div className="teacher-lesson-workspace__saved-at">{formatTeacherDate(result.updatedAt, copy.lang, true)}</div>}
     </section>
   );
 }
 
 function ResultField({ label, value, readOnly, onChange }: { label: string; value: string; readOnly: boolean; onChange: (value: string) => void }) {
   return (
-    <label className="block">
-      <span className="mb-1 block font-body text-xs font-900 uppercase text-purple-300">{label}</span>
+    <label className="teacher-lesson-workspace__field">
+      <span className="teacher-lesson-workspace__field-label">{label}</span>
       <textarea
         value={value}
         readOnly={readOnly}
         onChange={event => onChange(event.target.value)}
-        className={`min-h-20 w-full rounded-3xl border-2 border-pink-100 bg-white/85 p-4 font-body text-sm leading-6 text-purple-700 outline-none transition ${readOnly ? 'cursor-default opacity-80' : 'focus:border-pink-200 focus:bg-white'}`}
       />
     </label>
   );
 }
 
 function AttendanceStudentCard({ student, value, copy, readOnly = false, onChange }: { student: TeacherStudent; value: AttendanceStatus; copy: TeacherCopy; readOnly?: boolean; onChange: (status: AttendanceStatus) => void }) {
-  const options: Array<{ value: AttendanceStatus; emoji: string; tone: string; glow: string }> = [
-    { value: 'present', emoji: '✅', tone: 'emerald', glow: 'shadow-emerald-200/60' },
-    { value: 'absent_unexcused', emoji: '❌', tone: 'red', glow: 'shadow-red-200/60' },
-    { value: 'late', emoji: '⏱️', tone: 'yellow', glow: 'shadow-yellow-200/60' },
-    { value: 'technical_issue', emoji: '💻', tone: 'blue', glow: 'shadow-blue-200/60' },
-  ];
-  const toneClass: Record<string, string> = {
-    emerald: 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-white text-emerald-700',
-    red: 'border-red-200 bg-gradient-to-r from-red-50 to-white text-red-700',
-    pink: 'border-pink-200 bg-gradient-to-r from-pink-50 to-white text-pink-700',
-    yellow: 'border-yellow-200 bg-gradient-to-r from-yellow-50 to-white text-yellow-700',
-    blue: 'border-blue-200 bg-gradient-to-r from-blue-50 to-white text-blue-700',
-  };
-  const dotClass: Record<string, string> = {
-    emerald: 'bg-emerald-100 text-emerald-700',
-    red: 'bg-red-100 text-red-700',
-    pink: 'bg-pink-100 text-pink-700',
-    yellow: 'bg-yellow-100 text-yellow-700',
-    blue: 'bg-blue-100 text-blue-700',
-  };
+  const options: AttendanceStatus[] = ['present', 'absent_unexcused', 'late', 'technical_issue'];
   return (
-    <motion.div layout whileHover={{ y: -2 }} className="rounded-3xl border border-purple-100 bg-white/70 p-3 shadow-sm">
-      <div className="mb-3 flex items-center gap-2">
-        <TeacherAvatar name={student.name} size="sm" />
-        <div className="min-w-0">
-          <div className="truncate font-body text-sm font-900 text-purple-700">{student.name}</div>
-          <div className="font-body text-xs text-purple-300">{student.level || copyMissing(copy)}</div>
-        </div>
+    <div className="teacher-lesson-workspace__student-card">
+      <div className="teacher-lesson-workspace__student-heading">
+        <TeacherAvatar avatarId={student.avatarId} name={student.name} size="sm" />
+        <div><h3>{student.name}</h3><p>{student.level || copyMissing(copy)}</p></div>
       </div>
-      <div className="grid gap-2">
-        {options.map(option => {
-          const active = value === option.value;
-          return (
-            <motion.button
-              key={option.value}
-              type="button"
-              disabled={readOnly}
-              onClick={() => onChange(option.value)}
-              whileHover={{ x: 3, scale: 1.006, transition: { duration: 0.1 } }}
-              whileTap={{ scale: 0.985, transition: { duration: 0.05 } }}
-              className={`group flex items-center justify-between rounded-2xl border px-3 py-2.5 text-left font-body text-xs font-900 transition-colors ${active ? `${toneClass[option.tone]} shadow-md ${option.glow}` : 'border-purple-100 bg-white/75 text-purple-500 hover:border-pink-100 hover:bg-pink-50/70'}`}
-            >
-              <span className="flex items-center gap-2">
-                <span className={`grid h-7 w-7 place-items-center rounded-xl transition-transform duration-150 group-hover:rotate-3 group-hover:scale-105 ${active ? dotClass[option.tone] : 'bg-purple-50 text-purple-500'}`}>{option.emoji}</span>
-                {copy.attendanceOptions[option.value]}
-              </span>
-              <span className={`h-2.5 w-2.5 rounded-full transition-all ${active ? 'bg-current opacity-70 ring-4 ring-white/70' : 'bg-purple-100 opacity-0 group-hover:opacity-100'}`} />
-            </motion.button>
-          );
-        })}
-      </div>
-    </motion.div>
-  );
-}
-
-function HomeworkPage({ workspace, copy, onSaveReview }: { workspace: TeacherWorkspace; copy: typeof copyByLang.ru; onSaveReview: (homework: TeacherHomework, patch: { teacherComment?: string; resultPercent?: number | null; starRating?: number | null; status?: 'reviewed' | 'revision_requested' }) => Promise<void> }) {
-  const [filter, setFilter] = useState<HomeworkFilter>('Needs Review');
-  const [groupId, setGroupId] = useState('all');
-  const filters: HomeworkFilter[] = ['Needs Review', 'Reviewed', 'Revision Requested', 'Not Submitted', 'Late'];
-  const groupChips = [
-    { id: 'all', label: copy.allGroups, emoji: '👥' },
-    ...workspace.groups.map(group => ({ id: group.id, label: group.name, emoji: '👥' })),
-    { id: 'individual', label: copy.individualLessons, emoji: '👤' },
-  ];
-  const filteredByStatus = workspace.homeworks.filter(item => homeworkState(item) === filter);
-  const belongsToGroup = (homework: TeacherHomework, id: string) => {
-    const group = groupForStudent(workspace, homework.studentId);
-    if (id === 'all') return true;
-    if (id === 'individual') return !group;
-    return group?.id === id;
-  };
-  const visibleItems = filteredByStatus.filter(item => belongsToGroup(item, groupId));
-  const sections = groupId === 'all'
-    ? groupChips.slice(1).map(group => ({ ...group, items: filteredByStatus.filter(item => belongsToGroup(item, group.id)) })).filter(group => group.items.length)
-    : groupChips.filter(group => group.id === groupId).map(group => ({ ...group, items: visibleItems }));
-  return (
-    <div className="space-y-5">
-      <PageTitle title={copy.homework} description={copy.homeworkDescription} />
-      <section className="overflow-hidden rounded-3xl border border-white/80 bg-white/70 shadow-[0_14px_40px_rgba(126,87,194,0.07)] backdrop-blur-xl dark-panel-soft">
-        <div className="border-b border-purple-100/70 bg-gradient-to-r from-white/85 via-pink-50/75 to-purple-50/75 p-3">
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {filters.map(item => (
-              <motion.button
-                key={item}
-                type="button"
-                onClick={() => setFilter(item)}
-                whileHover={{ y: -2, scale: 1.01, transition: { duration: 0.1 } }}
-                whileTap={{ scale: 0.97, transition: { duration: 0.05 } }}
-                className={`relative min-w-max overflow-hidden rounded-2xl px-4 py-2.5 font-body text-xs font-900 shadow-sm transition-colors ${filter === item ? 'text-white' : 'bg-white/80 text-purple-600 hover:bg-pink-50'}`}
-              >
-                {filter === item && <motion.span layoutId="homework-status-tab" className="absolute inset-0 rounded-2xl bg-gradient-to-r from-pink-400 to-purple-400" transition={{ type: 'spring', stiffness: 520, damping: 36 }} />}
-                <span className="relative z-10">{statusLabel(item, copy)}</span>
-              </motion.button>
-            ))}
-          </div>
-        </div>
-        <div className="flex gap-2 overflow-x-auto p-3">
-          {groupChips.map(group => (
-            <motion.button
-              key={group.id}
-              type="button"
-              onClick={() => setGroupId(group.id)}
-              whileHover={{ y: -2, scale: 1.01, transition: { duration: 0.1 } }}
-              whileTap={{ scale: 0.97, transition: { duration: 0.05 } }}
-              className={`min-w-max rounded-2xl border px-4 py-2 font-body text-xs font-900 shadow-sm transition-colors ${groupId === group.id ? 'border-pink-200 bg-gradient-to-r from-pink-50 to-purple-50 text-pink-600' : 'border-purple-100 bg-white/80 text-purple-600 hover:border-pink-100 hover:bg-pink-50/70'}`}
-            >
-              <span className="mr-2">{group.emoji}</span>{group.label}
-            </motion.button>
-          ))}
-        </div>
-      </section>
-      {sections.length ? (
-        <div className="space-y-4">
-          {sections.map(section => <HomeworkGroupSection key={section.id} title={section.label} emoji={section.emoji} items={section.items} workspace={workspace} copy={copy} onSaveReview={onSaveReview} />)}
-        </div>
-      ) : <CompactEmpty icon={ClipboardCheck} emoji="🤷‍♀️" title={copy.noHomework} description={copy.noHomeworkText} />}
+      {readOnly ? <div className="teacher-lesson-workspace__attendance-result" data-value={value}><i aria-hidden="true" />{copy.attendanceOptions[value]}</div> : <div className="teacher-lesson-workspace__attendance-options" role="group" aria-label={`${copy.attendance}: ${student.name}`}>
+        {options.map(option => <button key={option} type="button" aria-pressed={value === option} data-value={option} onClick={() => onChange(option)}><i aria-hidden="true">{value === option && <CheckCircle2 size={16} />}</i><span>{copy.attendanceOptions[option]}</span></button>)}
+      </div>}
     </div>
   );
 }
 
-function HomeworkGroupSection({ title, emoji, items, workspace, copy, onSaveReview }: { title: string; emoji: string; items: TeacherHomework[]; workspace: TeacherWorkspace; copy: TeacherCopy; onSaveReview: (homework: TeacherHomework, patch: { teacherComment?: string; resultPercent?: number | null; starRating?: number | null; status?: 'reviewed' | 'revision_requested' }) => Promise<void> }) {
+function HomeworkPage({ workspace, copy, onSaveReview, onUpdateDueDate, focusedHomeworkId }: { focusedHomeworkId?: string | null; workspace: TeacherWorkspace; copy: typeof copyByLang.ru; onSaveReview: (homework: TeacherHomework, patch: { teacherComment?: string; resultPercent?: number | null; starRating?: number | null; status?: 'reviewed' | 'revision_requested' }) => Promise<void>; onUpdateDueDate: (homework: TeacherHomework, dueDate: string | null) => Promise<void> }) {
+  const focusedWork = workspace.homeworks.find(item => item.id === focusedHomeworkId);
+  const [focusOnly, setFocusOnly] = useState(!!focusedWork);
+  const [filter, setFilter] = useState<HomeworkFilter>(focusedWork ? homeworkState(focusedWork) : 'Needs Review');
+  const [groupId, setGroupId] = useState(() => focusedWork && homeworkMatchesGroup(focusedWork, workspace.groups, 'individual') ? 'individual' : 'all');
+  const filters: HomeworkFilter[] = ['Needs Review', 'Reviewed', 'Revision Requested', 'Not Submitted', 'Late'];
+  const groupChips = [
+    { id: 'all', label: copy.allGroups },
+    ...workspace.groups.map(group => ({ id: group.id, label: group.name })),
+    { id: 'individual', label: copy.individualLessons },
+  ];
+  const groupItems = workspace.homeworks.filter(item => homeworkMatchesGroup(item, workspace.groups, groupId));
+  const visibleItems = groupItems.filter(item => homeworkState(item) === filter && (!focusOnly || item.id === focusedHomeworkId));
+  const sections = (groupId === 'all'
+    ? groupChips.filter(group => group.id !== 'all' && group.id !== 'individual').map(group => ({ ...group, items: visibleItems.filter(item => homeworkMatchesGroup(item, workspace.groups, group.id)) }))
+    : groupChips.filter(group => group.id === groupId).map(group => ({ ...group, items: visibleItems })))
+    .filter(group => group.items.length);
+  const noAssignedGroups = groupId === 'all' && workspace.groups.length === 0;
   return (
-    <section className="overflow-hidden rounded-3xl border border-white/80 bg-white/65 shadow-[0_14px_40px_rgba(126,87,194,0.07)] backdrop-blur-xl dark-panel-soft">
-      <div className="flex items-center justify-between gap-3 border-b border-purple-100/70 bg-gradient-to-r from-white/85 via-pink-50/70 to-purple-50/70 px-5 py-4">
-        <h2 className="font-display text-2xl font-black text-purple-700"><span className="mr-2">{emoji}</span>{title}</h2>
-        <span className="rounded-full bg-white/85 px-3 py-1 font-body text-xs font-900 text-purple-500 shadow-sm">{items.length}</span>
+    <div className="teacher-review">
+      {focusOnly && <div className="teacher-review__focus"><span>{focusedWork?.title}</span><button type="button" className="teacher-review__secondary" onClick={() => setFocusOnly(false)}>{({ ru: 'Показать все работы', ua: 'Показати всі роботи', en: 'Show all work' })[copy.lang]}</button></div>}
+      <section className="teacher-review__filters" aria-label={copy.homework}>
+          <div className="teacher-review__statuses">
+            {filters.map(item => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={filter === item}
+                onClick={() => { setFocusOnly(false); setFilter(item); }}
+                className={`teacher-review__status ${filter === item ? 'trial-booking-start-button shop-button-static-gradient' : ''}`}
+              >
+                <span>{statusLabel(item, copy)}</span>
+                <b>{groupItems.filter(work => homeworkState(work) === item).length}</b>
+              </button>
+            ))}
+          </div>
+        <div className="teacher-review__groups">
+          {groupChips.map(group => (
+            <button
+              key={group.id}
+              type="button"
+              aria-pressed={groupId === group.id}
+              onClick={() => { setFocusOnly(false); setGroupId(group.id); }}
+              className="teacher-review__group-chip"
+            >
+              {group.label}
+            </button>
+          ))}
+        </div>
+      </section>
+      {sections.length ? (
+        <div className="teacher-review__sections">
+          {sections.map(section => <HomeworkGroupSection key={section.id} title={section.label} items={section.items} workspace={workspace} copy={copy} onSaveReview={onSaveReview} onUpdateDueDate={onUpdateDueDate} />)}
+        </div>
+      ) : <div className="teacher-review__empty"><h3>{noAssignedGroups ? copy.noGroups : copy.noHomework}</h3><p>{noAssignedGroups ? copy.noGroupsText : copy.noHomeworkText}</p></div>}
+    </div>
+  );
+}
+
+function HomeworkGroupSection({ title, items, workspace, copy, onSaveReview, onUpdateDueDate }: { title: string; items: TeacherHomework[]; workspace: TeacherWorkspace; copy: TeacherCopy; onSaveReview: (homework: TeacherHomework, patch: { teacherComment?: string; resultPercent?: number | null; starRating?: number | null; status?: 'reviewed' | 'revision_requested' }) => Promise<void>; onUpdateDueDate: (homework: TeacherHomework, dueDate: string | null) => Promise<void> }) {
+  return (
+    <section className="teacher-review__section">
+      <div className="teacher-review__section-heading">
+        <h2>{title}</h2>
+        <span>{items.length}</span>
       </div>
-      <div className="grid gap-4 p-4 xl:grid-cols-2">
-        {items.map(item => <HomeworkReviewCard key={item.id} workspace={workspace} homework={item} copy={copy} onSaveReview={onSaveReview} />)}
+      <div className="teacher-review__grid">
+        {items.map(item => <HomeworkReviewCard key={item.id} workspace={workspace} homework={item} copy={copy} onSaveReview={onSaveReview} onUpdateDueDate={onUpdateDueDate} />)}
       </div>
     </section>
   );
 }
 
 function NotesPage({ workspace, localNotes, copy, onSaveNote, onTogglePin, onDeleteNote }: { workspace: TeacherWorkspace; localNotes: LocalNote[]; copy: TeacherCopy; onSaveNote: (note: Omit<LocalNote, 'id' | 'createdAt'>) => Promise<boolean>; onTogglePin: (id: string) => void; onDeleteNote: (id: string) => void }) {
-  return (
-    <div className="space-y-5">
-      <PageTitle title={copy.notes} description="" />
-      <NotesComposer targetId={workspace.teacher?.id || 'teacher'} localNotes={localNotes} onSaveNote={onSaveNote} onTogglePin={onTogglePin} onDeleteNote={onDeleteNote} copy={copy} />
-    </div>
-  );
+  return <NotesComposer targetId={workspace.teacher?.id || 'teacher'} localNotes={localNotes} onSaveNote={onSaveNote} onTogglePin={onTogglePin} onDeleteNote={onDeleteNote} copy={copy} />;
 }
 
 function NotesComposer({ target = 'Teacher', targetId, localNotes, onSaveNote, onTogglePin, onDeleteNote, copy }: { target?: LocalNote['target']; targetId: string; localNotes: LocalNote[]; onSaveNote: (note: Omit<LocalNote, 'id' | 'createdAt'>) => Promise<boolean>; onTogglePin?: (id: string) => void; onDeleteNote?: (id: string) => void; copy: TeacherCopy }) {
-  const [form, setForm] = useState({ type: 'Private' as NoteType, text: '', pinned: false });
+  const [category, setCategory] = useState<'Private' | 'Visible to Admin'>('Private');
+  const [drafts, setDrafts] = useState({ Private: { text: '', pinned: false }, 'Visible to Admin': { text: '', pinned: false } });
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [deleteCandidate, setDeleteCandidate] = useState<LocalNote | null>(null);
-  const visibleNotes = [...localNotes].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const ui = {
+    ru: { private: 'Личные', admin: 'Для администратора', newNote: 'Новая заметка', privateHint: 'Идеи, планы и всё, что важно не забыть.', adminHint: 'Вопросы и важные детали для администратора.', placeholder: 'О чём хотите сделать заметку?', adminPlaceholder: 'Что нужно передать администратору?', empty: 'Здесь место для ваших идей', emptyAdmin: 'Пока нет заметок для администратора', emptyHint: 'Создайте первую заметку — она появится здесь.', characters: 'симв.', unpin: 'Открепить', cancel: 'Отмена', order: 'Сначала закреплённые' },
+    ua: { private: 'Особисті', admin: 'Для адміністратора', newNote: 'Нова нотатка', privateHint: 'Ідеї, плани й усе, що важливо не забути.', adminHint: 'Запитання та важливі деталі для адміністратора.', placeholder: 'Про що хочете зробити нотатку?', adminPlaceholder: 'Що потрібно передати адміністратору?', empty: 'Тут місце для ваших ідей', emptyAdmin: 'Поки немає нотаток для адміністратора', emptyHint: 'Створіть першу нотатку — вона з’явиться тут.', characters: 'симв.', unpin: 'Відкріпити', cancel: 'Скасувати', order: 'Спочатку закріплені' },
+    en: { private: 'Personal', admin: 'For administrator', newNote: 'New note', privateHint: 'Ideas, plans and everything worth remembering.', adminHint: 'Questions and important details for the administrator.', placeholder: 'What would you like to remember?', adminPlaceholder: 'What should the administrator know?', empty: 'A little space for your ideas', emptyAdmin: 'No notes for the administrator yet', emptyHint: 'Create your first note — it will appear here.', characters: 'chars', unpin: 'Unpin', cancel: 'Cancel', order: 'Pinned first' },
+  }[copy.lang];
+  // Older Important / Follow-up notes belong to the personal category.
+  const inCategory = (note: LocalNote, value: typeof category) => (note.type === 'Visible to Admin' ? 'Visible to Admin' : 'Private') === value;
+  const visibleNotes = localNotes.filter(note => inCategory(note, category)).sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const form = drafts[category];
+  const updateDraft = (patch: Partial<typeof form>) => setDrafts(prev => ({ ...prev, [category]: { ...prev[category], ...patch } }));
   const textLength = form.text.trim().length;
   const submit = async () => {
-    const ok = await onSaveNote({ target, targetId, type: form.type, text: form.text, attachmentLabel: '', pinned: form.pinned });
-    if (ok) setForm(prev => ({ ...prev, text: '', pinned: false }));
+    if (!textLength || savingRef.current) return;
+    const savedCategory = category;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const ok = await onSaveNote({ target, targetId, type: savedCategory, text: form.text.trim(), attachmentLabel: '', pinned: form.pinned });
+      if (ok) setDrafts(prev => ({ ...prev, [savedCategory]: { text: '', pinned: false } }));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
-  const confirmDelete = () => {
-    if (!deleteCandidate) return;
-    onDeleteNote?.(deleteCandidate.id);
-    setDeleteCandidate(null);
-  };
-  const deleteModal = (
-    <AnimatePresence>
-      {deleteCandidate && (
-        <motion.div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-purple-950/12 px-4 backdrop-blur-[3px]"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-        >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            initial={{ opacity: 0, y: 14, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 480, damping: 34 }}
-            className="w-full max-w-[420px] overflow-hidden rounded-[2rem] bg-white shadow-[0_28px_90px_rgba(126,87,194,0.24)] ring-1 ring-white/90"
-          >
-            <div className="px-6 pb-3 pt-6">
-              <div className="flex items-start gap-4">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-red-50 to-pink-50 text-2xl shadow-[0_10px_24px_rgba(244,63,94,0.12)]">🗑️</div>
-                <div>
-                  <h3 className="font-display text-2xl font-black text-purple-700">{copy.deleteNoteConfirm}</h3>
-                  <p className="mt-1 font-body text-sm text-purple-400">{noteTypeLabel(deleteCandidate.type, copy)} · {formatTeacherDate(deleteCandidate.createdAt, copy.lang)}</p>
-                </div>
-              </div>
-            </div>
-            <div className="px-6 pb-6">
-              <p className="line-clamp-2 font-body text-sm leading-6 text-purple-500">
-                “{deleteCandidate.text}”
-              </p>
-              <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <motion.button
-                  type="button"
-                  onClick={() => setDeleteCandidate(null)}
-                  whileHover={{ y: -2, scale: 1.01 }}
-                  whileTap={{ scale: 0.97 }}
-                  className="rounded-2xl bg-white px-5 py-3 font-body text-sm font-900 text-purple-600 shadow-[0_8px_24px_rgba(126,87,194,0.10)] ring-1 ring-purple-100 transition hover:bg-purple-50"
-                >
-                  {copy.lang === 'ua' ? 'Скасувати' : copy.lang === 'en' ? 'Cancel' : 'Отмена'}
-                </motion.button>
-                <motion.button
-                  type="button"
-                  onClick={confirmDelete}
-                  whileHover={{ y: -2, scale: 1.01 }}
-                  whileTap={{ scale: 0.97 }}
-                  className="rounded-2xl bg-gradient-to-r from-rose-400 to-pink-500 px-5 py-3 font-body text-sm font-900 text-white shadow-[0_16px_34px_rgba(244,63,94,0.24)] transition hover:shadow-[0_20px_42px_rgba(244,63,94,0.32)]"
-                >
-                  🗑️ {copy.deleteNote}
-                </motion.button>
-              </div>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
   return (
-    <>
-    <section className="overflow-hidden rounded-3xl border border-white/75 bg-white/65 shadow-sm backdrop-blur dark-panel-soft">
-      <div className="border-b border-purple-100/70 bg-gradient-to-r from-white/80 via-pink-50/70 to-purple-50/70 px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="font-display text-2xl font-black text-purple-700">✏️ {copy.notes}</div>
-          <div className="rounded-full bg-white/80 px-3 py-1 font-body text-xs font-900 text-purple-400">{visibleNotes.length} · {copy.recentNotes}</div>
-        </div>
-      </div>
-      <div className="grid gap-4 p-5">
-      <div className="grid gap-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap gap-2 rounded-2xl bg-white/70 p-1">
-            {(['Private', 'Visible to Admin'] as NoteType[]).map(item => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setForm(prev => ({ ...prev, type: item }))}
-                className={`rounded-xl px-4 py-2 font-body text-sm font-900 transition-all ${form.type === item ? 'bg-gradient-to-r from-pink-400 to-purple-400 text-white shadow-md' : 'text-purple-600 hover:bg-pink-50'}`}
-              >
-                {noteTypeLabel(item, copy)}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => setForm(prev => ({ ...prev, pinned: !prev.pinned }))}
-            className={`rounded-2xl border px-4 py-2 font-body text-sm font-900 transition-all ${form.pinned ? 'border-yellow-200 bg-yellow-50 text-yellow-700' : 'border-purple-100 bg-white/70 text-purple-500 hover:bg-pink-50'}`}
-          >
-            📌 {copy.pinNote}
+    <section className="teacher-notes" aria-label={copy.notes}>
+      <div className="teacher-notes__categories" role="group" aria-label={copy.noteType}>
+        {(['Private', 'Visible to Admin'] as const).map(value => (
+          <button key={value} type="button" aria-pressed={category === value} onClick={() => setCategory(value)}>
+            <span>{value === 'Private' ? ui.private : ui.admin}</span>
+            <b>{localNotes.filter(note => inCategory(note, value)).length}</b>
           </button>
-        </div>
-        <textarea
-          value={form.text}
-          onChange={event => setForm(prev => ({ ...prev, text: event.target.value }))}
-          placeholder={copy.internalNotePlaceholder}
-          className="min-h-40 rounded-3xl border-2 border-pink-100 bg-white/80 p-5 font-body text-sm leading-6 text-purple-700 outline-none transition focus:border-pink-200 focus:bg-white"
-        />
+        ))}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="font-body text-xs font-900 text-purple-300">{textLength}</div>
-        <button type="button" onClick={submit} disabled={!textLength} className={`btn-magic px-5 py-2.5 text-sm text-white ${!textLength ? 'opacity-50' : ''}`}>💾 {copy.saveNote}</button>
-      </div>
-      <div className="mt-6 space-y-3">
-        {visibleNotes.length ? visibleNotes.map(note => <NoteRow key={note.id} note={note} copy={copy} onTogglePin={onTogglePin} onRequestDelete={setDeleteCandidate} />) : <SmallMessage text={copy.noNotes} />}
-      </div>
-      </div>
-    </section>
-    {typeof document !== 'undefined' ? createPortal(deleteModal, document.body) : deleteModal}
-    </>
-  );
-}
-
-function NotificationsPage({ notifications, copy, onRead, onOpen }: { notifications: TeacherNotification[]; copy: typeof copyByLang.ru; onRead: (notification: TeacherNotification) => void; onOpen: (notification: TeacherNotification) => void }) {
-  return (
-    <div className="space-y-5">
-      <PageTitle title={copy.notifications} description={copy.notificationsDescription} />
-      <section className="overflow-hidden rounded-3xl border border-white/75 bg-white/65 shadow-sm backdrop-blur dark-panel-soft">
-        <div className="border-b border-purple-100/70 bg-gradient-to-r from-white/85 via-pink-50/75 to-purple-50/75 px-5 py-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-2xl font-black text-purple-700">🔔 {copy.notificationFeed}</h2>
-              <p className="font-body text-sm text-purple-400">{notifications.filter(item => !item.read).length} / {notifications.length}</p>
+      <div className="teacher-notes__layout">
+        <form className="teacher-notes__composer" onSubmit={event => { event.preventDefault(); void submit(); }}>
+          <div className="teacher-notes__composer-heading">
+            <span className="teacher-notes__pencil"><img src="/home/sticker-pencil.png" alt="" /></span>
+            <label htmlFor={`note-draft-${targetId}`}>{ui.newNote}</label>
+          </div>
+          <p className="teacher-notes__hint">{category === 'Private' ? ui.privateHint : ui.adminHint}</p>
+          <textarea id={`note-draft-${targetId}`} value={form.text} disabled={saving} onChange={event => updateDraft({ text: event.target.value })} placeholder={category === 'Private' ? ui.placeholder : ui.adminPlaceholder} />
+          <div className="teacher-notes__draft-tools">
+            <button type="button" className="teacher-notes__pin-draft" aria-pressed={form.pinned} disabled={saving} onClick={() => updateDraft({ pinned: !form.pinned })}>
+              <Pin size={15} aria-hidden="true" />{form.pinned ? copy.pinned : copy.pinNote}
+            </button>
+            <span className="teacher-notes__counter">{textLength} {ui.characters}</span>
+          </div>
+          <button type="submit" className="teacher-notes__save" disabled={!textLength || saving} aria-busy={saving}>
+            {saving ? <LoaderCircle size={18} className="teacher-notes__spinner" aria-hidden="true" /> : <Plus size={19} aria-hidden="true" />}
+            {saving ? copy.saving : copy.saveNote}
+          </button>
+        </form>
+        <div className="teacher-notes__collection">
+          <div className="teacher-notes__list-heading">
+            <span>{copy.recentNotes} <b>{visibleNotes.length}</b></span>
+            <span className="teacher-notes__order"><Pin size={13} aria-hidden="true" />{ui.order}</span>
+          </div>
+          {visibleNotes.length ? (
+            <div className="teacher-notes__list">
+              {visibleNotes.map(note => <NoteRow key={note.id} note={note} copy={copy} unpinLabel={ui.unpin} onTogglePin={onTogglePin} onRequestDelete={onDeleteNote ? setDeleteCandidate : undefined} />)}
             </div>
-            <span className="rounded-full bg-white/85 px-3 py-1 font-body text-xs font-900 text-pink-500 shadow-sm">{copy.notifications}</span>
-          </div>
-        </div>
-        <div className="space-y-3 p-5">
-          {notifications.length ? notifications.map((item, index) => (
-            <NotificationCard key={item.id} notification={item} copy={copy} index={index} onRead={() => onRead(item)} onOpen={() => onOpen(item)} />
-          )) : <CompactEmpty icon={Bell} title={copy.noNotifications} description={copy.systemUpdatesEmpty} />}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function NotificationCard({ notification, copy, index, onRead, onOpen }: { notification: TeacherNotification; copy: TeacherCopy; index: number; onRead: () => void; onOpen: () => void }) {
-  const isLessonNotice = notification.type === 'Lesson rescheduled' || notification.type === 'Lesson cancelled';
-  const lessonKind = notification.lessonKind === 'group' ? copy.groupLesson : notification.lessonKind === 'trial' ? copy.trialLesson : copy.individualLesson;
-  const tone = notification.read ? 'border-purple-100 bg-white/60' : 'border-pink-200 bg-gradient-to-br from-white via-pink-50/80 to-purple-50/75 shadow-[0_16px_45px_rgba(236,72,153,0.10)]';
-  return (
-    <motion.article
-      layout
-      initial={{ opacity: 0, y: 16, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ delay: index * 0.05, duration: 0.28 }}
-      whileHover={{ y: -3 }}
-      className={`relative overflow-hidden rounded-3xl border p-4 transition-all ${tone}`}
-    >
-      {!notification.read && <span className="absolute right-4 top-4 h-2.5 w-2.5 rounded-full bg-pink-400 shadow-[0_0_0_6px_rgba(244,114,182,0.14)]" />}
-      <div className="grid gap-4 lg:grid-cols-[auto_1fr_auto] lg:items-start">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/80 text-2xl shadow-sm">
-          {notification.type === 'Homework received' ? '📚' : notification.type === 'Assigned group' ? '👥' : '🗓️'}
-        </div>
-        <div className="min-w-0">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-purple-100 px-3 py-1 font-body text-xs font-900 text-purple-700">{notificationTypeLabel(notification.type, copy)}</span>
-            <span className={`rounded-full px-3 py-1 font-body text-xs font-900 ${notification.read ? 'bg-emerald-100 text-emerald-700' : 'bg-pink-100 text-pink-700'}`}>{notification.read ? copy.read : copy.markRead}</span>
-          </div>
-          <h3 className="font-display text-xl font-black text-purple-700">{notification.topic || notification.text}</h3>
-          <p className="mt-1 font-body text-sm text-purple-400">
-            {notification.type === 'Lesson rescheduled' ? `${copy.rescheduledTo}: ${formatTeacherDate(notification.date, copy.lang, false)}` : formatTeacherDate(notification.date, copy.lang, false)}
-          </p>
-          {isLessonNotice && (
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              <NotificationDetail label={copy.format} value={lessonKind} />
-              {notification.studentName && <NotificationDetail label={copy.notificationStudent} value={notification.studentName} />}
-              {notification.groupName && <NotificationDetail label={copy.notificationGroup} value={notification.groupName} />}
-              {notification.groupCategory && <NotificationDetail label={copy.notificationCourse} value={notification.groupCategory} />}
+          ) : (
+            <div className="teacher-notes__empty">
+              <h3>{category === 'Private' ? ui.empty : ui.emptyAdmin}</h3>
+              <p>{ui.emptyHint}</p>
             </div>
           )}
         </div>
-        <div className="flex flex-wrap gap-2 lg:justify-end">
-          <button type="button" onClick={onRead} disabled={notification.read} className={compactButton(notification.read ? 'green' : 'yellow')}>{notification.read ? copy.read : copy.markRead}</button>
-          <button type="button" onClick={onOpen} className="btn-magic px-4 py-2 text-xs text-white">{copy.open}</button>
-        </div>
       </div>
-    </motion.article>
-  );
-}
-
-function NotificationDetail({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl border border-purple-100 bg-white/70 px-3 py-2">
-      <div className="font-body text-[10px] font-900 uppercase text-purple-300">{label}</div>
-      <div className="mt-0.5 truncate font-body text-sm font-900 text-purple-700">{value}</div>
-    </div>
+      <NoteAlertDialog.Root open={Boolean(deleteCandidate)} onOpenChange={open => { if (!open) setDeleteCandidate(null); }}>
+        <NoteAlertDialog.Portal>
+          <NoteAlertDialog.Overlay className="app-modal-backdrop teacher-notes__overlay" />
+          <NoteAlertDialog.Content className="app-modal-surface teacher-notes teacher-notes__dialog glass">
+            <span className="teacher-notes__delete-icon"><Trash2 size={24} aria-hidden="true" /></span>
+            <NoteAlertDialog.Title>{copy.deleteNoteConfirm}</NoteAlertDialog.Title>
+            <NoteAlertDialog.Description className="teacher-notes__delete-preview">{deleteCandidate?.text}</NoteAlertDialog.Description>
+            <div className="teacher-notes__dialog-actions">
+              <NoteAlertDialog.Cancel className="teacher-notes__cancel">{ui.cancel}</NoteAlertDialog.Cancel>
+              <NoteAlertDialog.Action className="app-delete-confirm" onClick={() => { if (deleteCandidate) onDeleteNote?.(deleteCandidate.id); }}>{copy.deleteNote}</NoteAlertDialog.Action>
+            </div>
+          </NoteAlertDialog.Content>
+        </NoteAlertDialog.Portal>
+      </NoteAlertDialog.Root>
+    </section>
   );
 }
 
 function ProfilePage({ workspace, lang, copy, onRefresh, showToast }: { workspace: TeacherWorkspace; lang: Lang; copy: typeof copyByLang.ru; onRefresh: () => Promise<void>; showToast: (message: string) => void }) {
   const teacher = workspace.teacher!;
   const languageOptions = [
-    { value: 'Ukrainian', label: copy.languageUkrainian, emoji: '🇺🇦' },
-    { value: 'Russian', label: copy.languageRussian, emoji: '🇷🇺' },
-    { value: 'English', label: copy.languageEnglish, emoji: '🇬🇧' },
+    { value: 'Ukrainian', label: copy.languageUkrainian },
+    { value: 'Russian', label: copy.languageRussian },
+    { value: 'English', label: copy.languageEnglish },
   ];
   const normalizeLanguages = (values: string[]) => languageOptions
     .filter(option => values.some(value => {
@@ -3259,47 +2740,54 @@ function ProfilePage({ workspace, lang, copy, onRefresh, showToast }: { workspac
     }
   };
   return (
-    <div className="space-y-5">
-      <PageTitle title={copy.profile} description="" />
-      <section className="grid gap-5 xl:grid-cols-[360px_1fr]">
+    <div className="teacher-profile">
+      <div className="teacher-profile__layout">
         <TeacherAvatarUploader teacher={teacher} lang={lang} onSaved={async message => { await onRefresh(); showToast(message); }} />
-        <div className="rounded-3xl border border-white/70 bg-white/65 p-5 shadow-sm backdrop-blur dark-panel-soft">
-          <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="font-display text-xl font-black text-purple-700">{copy.personalInformation}</h2>
-            <span className="rounded-full bg-purple-100 px-3 py-1 font-body text-xs font-900 text-purple-600">{copy.noteTargets.Teacher}</span>
+        <form className="teacher-profile__panel teacher-profile__form" onSubmit={event => { event.preventDefault(); if (!busy) void save(); }}>
+          <div className="teacher-profile__section-heading">
+            <h3>{copy.personalInformation}</h3>
+            <span className="teacher-profile__role">{copy.noteTargets.Teacher}</span>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label={copy.firstName} value={form.firstName} onChange={value => setForm(prev => ({ ...prev, firstName: value }))} />
-            <Field label={copy.lastName} value={form.lastName} onChange={value => setForm(prev => ({ ...prev, lastName: value }))} />
-            <Field label={copy.phone} value={form.phone} onChange={value => setForm(prev => ({ ...prev, phone: value }))} />
-            <InfoPill label={copy.email} value={teacher.email} />
-            <div className="md:col-span-2">
-              <div className="mb-2 font-body text-sm font-900 text-purple-600">{copy.teacherLanguages}</div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {languageOptions.map(option => {
-                  const selected = languageDraft.includes(option.value);
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => toggleLanguage(option.value)}
-                      className={`rounded-2xl border px-4 py-3 text-left font-body text-sm font-900 transition-all ${
-                        selected
-                          ? 'border-pink-200 bg-gradient-to-r from-pink-100 to-purple-100 text-purple-700 shadow-sm'
-                          : 'border-purple-100 bg-white/70 text-purple-500 hover:border-pink-200 hover:bg-pink-50'
-                      }`}
-                    >
-                      <span className="mr-2 text-lg">{option.emoji}</span>
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="teacher-profile__fields">
+            <label className="teacher-profile__field">
+              <span>{copy.firstName}</span>
+              <input name="firstName" autoComplete="given-name" required value={form.firstName} disabled={busy} onChange={event => setForm(prev => ({ ...prev, firstName: event.target.value }))} />
+            </label>
+            <label className="teacher-profile__field">
+              <span>{copy.lastName}</span>
+              <input name="lastName" autoComplete="family-name" required value={form.lastName} disabled={busy} onChange={event => setForm(prev => ({ ...prev, lastName: event.target.value }))} />
+            </label>
+            <label className="teacher-profile__field">
+              <span>{copy.phone}</span>
+              <input name="phone" type="tel" autoComplete="tel" value={form.phone} disabled={busy} onChange={event => setForm(prev => ({ ...prev, phone: event.target.value }))} />
+            </label>
+            <div className="teacher-profile__field">
+              <span>{copy.email}</span>
+              <div className="teacher-profile__email"><Lock size={16} aria-hidden="true" /><span>{teacher.email}</span></div>
             </div>
           </div>
-          <button type="button" disabled={busy} onClick={save} className="btn-magic mt-5 px-5 py-2.5 text-sm text-white">{copy.save}</button>
-        </div>
-      </section>
+          <fieldset className="teacher-profile__languages" disabled={busy}>
+            <legend>{copy.teacherLanguages}</legend>
+            <div className="teacher-profile__language-options">
+              {languageOptions.map(option => {
+                const selected = languageDraft.includes(option.value);
+                return (
+                  <button key={option.value} type="button" aria-pressed={selected} onClick={() => toggleLanguage(option.value)} className="teacher-profile__language">
+                    <span>{option.label}</span>
+                    <span className="teacher-profile__language-check" aria-hidden="true">{selected && <CheckCircle2 size={17} />}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <div className="teacher-profile__footer">
+            <button type="submit" disabled={busy} aria-busy={busy} className="teacher-profile__button teacher-profile__button--primary">
+              {busy && <RefreshCw size={18} className="teacher-profile__spinner" aria-hidden="true" />}
+              {busy ? copy.saving : copy.save}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
@@ -3334,6 +2822,17 @@ function compactDate(value: string | null | undefined, copy: TeacherCopy) {
   return value ? formatTeacherDate(value, copy.lang, false) : copyMissing(copy);
 }
 
+function HomeworkHistoryIcon({ status }: { status: HomeworkFilter }) {
+  const Icon = {
+    Reviewed: Check,
+    'Not Submitted': X,
+    'Needs Review': Search,
+    'Revision Requested': FilePenLine,
+    Late: Clock3,
+  }[status];
+  return <span className="teacher-student-history__icon" aria-hidden="true"><Icon size={22} /></span>;
+}
+
 function StudentProfile({ student, workspace, copy, onOpenLesson }: { student: TeacherStudent; workspace: TeacherWorkspace; copy: TeacherCopy; onOpenLesson: (lesson: TeacherLesson) => void }) {
   const group = groupForStudent(workspace, student.id);
   const lessons = lessonsForStudentAnalytics(workspace, student);
@@ -3353,101 +2852,115 @@ function StudentProfile({ student, workspace, copy, onOpenLesson }: { student: T
     value: lesson.status === 'completed' || lesson.isConducted ? 100 : lesson.status === 'cancelled' ? 18 : 52,
   }));
   return (
-    <div className="space-y-5">
-      <section className={cardClass('overflow-hidden p-0')}>
-        <div className="border-b border-purple-100/70 bg-gradient-to-r from-white/90 via-pink-50/70 to-purple-50/70 p-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-center gap-4">
-              <TeacherAvatar name={student.name} size="lg" />
-              <div className="min-w-0">
-                <div className="font-body text-xs font-900 uppercase text-pink-400">{copy.studentAnalytics}</div>
-                <h1 className="truncate font-display text-3xl font-black text-purple-700">{student.name}</h1>
-                <p className="mt-1 font-body text-sm text-purple-400">{student.email} · {group?.name || student.groupNames.join(', ') || copy.individualLessons}</p>
-              </div>
+    <div className="teacher-student-analytics">
+      <section className="teacher-student-analytics__profile">
+        <div className="teacher-student-analytics__profile-top">
+          <p className="teacher-student-analytics__eyebrow">{copy.studentAnalytics}</p>
+        </div>
+        <div className="teacher-student-analytics__identity-row">
+          <div className="teacher-student-analytics__identity">
+            <div className="teacher-student-analytics__avatar">
+              <TeacherAvatar avatarId={student.avatarId} name={student.name} size="lg" />
             </div>
-            <div className="flex flex-wrap gap-2">
-              <span className="rounded-full bg-purple-100 px-3 py-1 font-body text-xs font-900 text-purple-700">{student.level || copyMissing(copy)}</span>
-              <span className="rounded-full bg-pink-50 px-3 py-1 font-body text-xs font-900 text-pink-600">{copy.groupLabel}: {group?.name || copy.individualLessons}</span>
-              <span className="rounded-full bg-blue-50 px-3 py-1 font-body text-xs font-900 text-blue-600">{copy.course}: {student.course || group?.course || copyMissing(copy)}</span>
+            <div className="teacher-student-analytics__name">
+              <h1>{student.name}</h1>
+              <p>{student.email}</p>
             </div>
           </div>
+          <div className="teacher-student-analytics__tags">
+            <span className="teacher-student-analytics__tag teacher-student-analytics__tag--level">{student.level || copyMissing(copy)}</span>
+            <span className="teacher-student-analytics__tag">{copy.groupLabel}: <b>{group?.name || copy.individualLessons}</b></span>
+            <span className="teacher-student-analytics__tag">{copy.course}: <b>{student.course || group?.course || copyMissing(copy)}</b></span>
+          </div>
         </div>
-        <div className="p-5">
-          <p className="font-body text-sm text-purple-400">{copy.analyticsDescription}</p>
-        </div>
+        <p className="teacher-student-analytics__notice">{copy.analyticsDescription}</p>
       </section>
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard icon={CalendarDays} label={copy.attendance} value={`${student.attendance}%`} />
-        <MetricCard icon={BookOpen} label={copy.completedLessonsMetric} value={completedLessons} />
-        <MetricCard icon={ClipboardCheck} label={copy.completedHomeworkMetric} value={submittedHomework} />
-        <MetricCard icon={Star} label={copy.averageHomeworkRating} value={ratingLabel(averageHomeworkRating, copy)} />
+      <section className="teacher-student-metrics">
+        <MetricCard label={copy.attendance} value={`${student.attendance}%`} />
+        <MetricCard label={copy.completedLessonsMetric} value={completedLessons} />
+        <MetricCard label={copy.completedHomeworkMetric} value={submittedHomework} />
+        <MetricCard label={copy.averageHomeworkRating} value={ratingLabel(averageHomeworkRating, copy)} />
       </section>
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <InfoPill label={copy.averageLessonRating} value={ratingLabel(averageLessonRating, copy)} />
-        <InfoPill label={copy.currentUnit} value={group?.currentUnit || (nextLesson || lastLesson || lessons[0] ? lessonUnit(workspace, nextLesson || lastLesson || lessons[0], copy) : copyMissing(copy))} />
-        <InfoPill label={copy.currentLesson} value={group?.currentLesson || (nextLesson || lastLesson || lessons[0] ? lessonNumberValue(workspace, nextLesson || lastLesson || lessons[0], copy) : copyMissing(copy))} />
-        <InfoPill label={copy.lastLessonDate} value={formatLessonMoment(lastLesson, copy.lang)} />
-        <InfoPill label={copy.nextLessonDate} value={formatLessonMoment(nextLesson, copy.lang)} />
+      <section className="teacher-student-details">
+        <InfoPill icon={Star} iconSrc="/dashboard/rating-user-star.png?v=20260815" label={copy.averageLessonRating} value={ratingLabel(averageLessonRating, copy)} prominent={averageLessonRating !== null} />
+        <InfoPill icon={BookOpen} label={copy.currentUnit} value={group?.currentUnit || (nextLesson || lastLesson || lessons[0] ? lessonUnit(workspace, nextLesson || lastLesson || lessons[0], copy) : copyMissing(copy))} />
+        <InfoPill icon={PlayCircle} label={copy.currentLesson} value={group?.currentLesson || (nextLesson || lastLesson || lessons[0] ? lessonNumberValue(workspace, nextLesson || lastLesson || lessons[0], copy) : copyMissing(copy))} />
+        <InfoPill icon={Clock3} label={copy.lastLessonDate} value={lastLesson?.date ? formatTeacherDate(lastLesson.date, copy.lang, false) : formatLessonMoment(lastLesson, copy.lang)} detail={lastLesson?.date ? lastLesson.time : undefined} />
+        <InfoPill icon={CalendarDays} label={copy.nextLessonDate} value={nextLesson?.date ? formatTeacherDate(nextLesson.date, copy.lang, false) : formatLessonMoment(nextLesson, copy.lang)} detail={nextLesson?.date ? nextLesson.time : undefined} />
       </section>
       <section className="grid gap-4 lg:grid-cols-3">
-        <AnalyticsBarCard title={copy.attendance} value={student.attendance} tone="green" />
-        <AnalyticsBarCard title={copy.homeworkCompletionChart} value={homeworkCompletion} tone="pink" />
+        <AnalyticsProgressCard title={copy.attendance} value={student.attendance} tone="green" />
+        <AnalyticsProgressCard title={copy.homeworkCompletionChart} value={homeworkCompletion} />
         <LessonActivityCard title={copy.lessonActivity} points={activityDates} copy={copy} />
       </section>
-      <section className="grid gap-4 xl:grid-cols-2">
-        <Panel title={copy.lessonHistory}>
-          <div className="space-y-2">
+      <section className="student-schedule teacher-student-history">
+        <section className="student-schedule-surface" aria-label={copy.lessonHistory}>
+          <h2 className="teacher-schedule-section-title">{copy.lessonHistory}</h2>
+          <ul className="teacher-student-history__list">
             {lessonHistory.length ? lessonHistory.map(lesson => (
-              <button key={lesson.id} type="button" onClick={() => onOpenLesson(lesson)} className="grid w-full gap-3 rounded-3xl border border-purple-100 bg-white/70 p-3 text-left transition hover:border-pink-100 hover:bg-pink-50/60 sm:grid-cols-[1fr_auto] sm:items-center">
-                <span className="min-w-0">
-                  <span className="block truncate font-body text-sm font-900 text-purple-700">{lessonTopic(lesson, copy)}</span>
-                  <span className="mt-1 block font-body text-xs text-purple-400">{formatLessonMoment(lesson, copy.lang)} · {lessonTarget(workspace, lesson)}</span>
-                </span>
-                {statusBadge(lessonStatus(lesson), copy)}
-              </button>
-            )) : <SmallMessage text={copy.noHistory} />}
-          </div>
-        </Panel>
-        <Panel title={copy.homeworkHistory}>
-          <div className="space-y-2">
+              <li key={lesson.id}>
+                <button type="button" onClick={() => onOpenLesson(lesson)} className="student-schedule-card teacher-student-history__card teacher-student-history__lesson" data-status={lessonStatus(lesson)}>
+                  <span className="teacher-student-history__icon" aria-hidden="true">
+                    {lessonStatus(lesson) === 'Completed' ? <Check size={22} /> : lessonStatus(lesson) === 'Upcoming' ? <CalendarDays size={22} /> : <BookOpen size={22} />}
+                  </span>
+                  <span className="teacher-student-history__copy">
+                    <span className="teacher-student-history__title">{lessonTopic(lesson, copy)}</span>
+                    <span className="teacher-student-history__meta"><CalendarDays size={13} aria-hidden="true" />{formatLessonMoment(lesson, copy.lang)}</span>
+                    <span className="teacher-student-history__meta"><Users size={13} aria-hidden="true" />{lessonTarget(workspace, lesson)}</span>
+                  </span>
+                  <span className="student-schedule-status teacher-student-history__status" data-status={lessonStatus(lesson)}>{statusLabel(lessonStatus(lesson), copy)}</span>
+                  <ChevronRight className="teacher-student-history__arrow" size={17} aria-hidden="true" />
+                </button>
+              </li>
+            )) : <li className="teacher-student-history__empty">{copy.noHistory}</li>}
+          </ul>
+        </section>
+        <section className="student-schedule-surface" aria-label={copy.homeworkHistory}>
+          <h2 className="teacher-schedule-section-title">{copy.homeworkHistory}</h2>
+          <ul className="teacher-student-history__list">
             {homeworkHistory.length ? homeworkHistory.map(item => (
-              <div key={item.id} className="grid gap-3 rounded-3xl border border-purple-100 bg-white/70 p-3 sm:grid-cols-[1fr_auto] sm:items-center">
-                <div className="min-w-0">
-                  <div className="truncate font-body text-sm font-900 text-purple-700">{item.title}</div>
-                  <div className="mt-1 font-body text-xs text-purple-400">{compactDate(item.dueDate || item.scheduledDate, copy)} · {item.starRating ? `${item.starRating}/5` : copyMissing(copy)}</div>
-                </div>
-                {statusBadge(homeworkState(item), copy)}
-              </div>
-            )) : <SmallMessage text={copy.noHistory} />}
-          </div>
-        </Panel>
+              <li key={item.id}>
+                <article className="student-schedule-card teacher-student-history__card" data-status={homeworkState(item)}>
+                  <HomeworkHistoryIcon status={homeworkState(item)} />
+                  <div className="teacher-student-history__copy">
+                    <h3 className="teacher-student-history__title">{item.title}</h3>
+                    <span className="teacher-student-history__meta"><CalendarDays size={13} aria-hidden="true" />{compactDate(item.dueDate || item.scheduledDate, copy)}</span>
+                    <span className="teacher-student-history__meta teacher-student-history__rating"><img className="teacher-student-history__rating-star" src="/dashboard/rating-user-star.png?v=20260815" alt="" aria-hidden="true" draggable={false} />{item.starRating ? <strong>{item.starRating}/5</strong> : copyMissing(copy)}</span>
+                  </div>
+                  <span className="student-schedule-status teacher-student-history__status" data-status={homeworkState(item)}>{statusLabel(homeworkState(item), copy)}</span>
+                </article>
+              </li>
+            )) : <li className="teacher-student-history__empty">{copy.noHistory}</li>}
+          </ul>
+        </section>
       </section>
-      <Panel title={copy.assignedLessons}>
-        <div className="space-y-2">
-          {lessons.length ? lessons.map(lesson => <LessonRow key={lesson.id} workspace={workspace} lesson={lesson} copy={copy} onOpen={() => onOpenLesson(lesson)} />) : <SmallMessage text={copy.noHistory} />}
+      <section className="student-schedule teacher-schedule" aria-label={copy.assignedLessons}>
+        <div className="student-schedule-surface">
+          <h2 className="teacher-schedule-section-title">{copy.assignedLessons}</h2>
+          {lessons.length ? (
+            <ul className="student-schedule-list">
+              {lessons.map(lesson => <li key={lesson.id}><TeacherScheduleLessonCard workspace={workspace} lesson={lesson} lang={copy.lang} onOpenLesson={onOpenLesson} showOpen /></li>)}
+            </ul>
+          ) : <SmallMessage text={copy.noHistory} />}
         </div>
-      </Panel>
+      </section>
     </div>
   );
 }
 
-function AnalyticsBarCard({ title, value, tone }: { title: string; value: number; tone: 'green' | 'pink' }) {
-  const width = Math.max(0, Math.min(100, value));
-  const fill = tone === 'green' ? 'from-emerald-300 to-teal-300' : 'from-pink-300 to-purple-300';
-  const text = tone === 'green' ? 'text-emerald-700' : 'text-pink-600';
+function AnalyticsProgressCard({ title, value, tone = 'purple' }: { title: string; value: number; tone?: 'purple' | 'green' }) {
+  const percent = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
   return (
-    <motion.section whileHover={{ y: -4, transition: { duration: 0.12 } }} className={cardClass('p-4 transition-shadow hover:shadow-[0_20px_55px_rgba(126,87,194,0.13)]')}>
-      <div className="mb-3 flex items-center justify-between gap-3">
+    <motion.section data-tone={tone} whileHover={{ y: -4, transition: { duration: 0.12 } }} className={cardClass('teacher-analytics-progress p-4 transition-shadow hover:shadow-[0_20px_55px_rgba(126,87,194,0.13)]')}>
+      <div className="teacher-analytics-progress__header">
         <h3 className="font-display text-lg font-black text-purple-700">{title}</h3>
-        <span className={`font-display text-2xl font-black ${text}`}>{width}%</span>
+        <span className={`font-display text-2xl font-black ${tone === 'green' ? 'text-emerald-700' : 'text-purple-700'}`}>{percent}%</span>
       </div>
-      <div className="h-4 overflow-hidden rounded-full bg-purple-50">
-        <motion.div initial={{ width: 0 }} animate={{ width: `${width}%` }} transition={{ duration: 0.5 }} className={`h-full rounded-full bg-gradient-to-r ${fill}`} />
-      </div>
-      <div className="mt-4 grid grid-cols-5 gap-1">
-        {Array.from({ length: 5 }).map((_, index) => (
-          <div key={index} className={`h-1.5 rounded-full ${width >= (index + 1) * 20 ? `bg-gradient-to-r ${fill}` : 'bg-purple-50'}`} />
-        ))}
+      <div className="teacher-analytics-progress__chart" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <div className="teacher-analytics-progress__plot" aria-hidden="true">
+          <div className="teacher-analytics-progress__track"><div className="teacher-analytics-progress__fill" style={{ width: `${percent}%` }} /></div>
+        </div>
+        <div className="teacher-analytics-progress__axis" aria-hidden="true">{[0, 25, 50, 75, 100].map(tick => <span key={tick}>{tick}%</span>)}</div>
       </div>
     </motion.section>
   );
@@ -3465,140 +2978,64 @@ function LessonActivityCard({ title, points, copy }: { title: string; points: Ar
               initial={{ height: 8 }}
               animate={{ height: `${Math.max(8, Math.min(100, point.value))}%` }}
               transition={{ duration: 0.35, delay: index * 0.03 }}
-              className="w-full rounded-t-2xl bg-gradient-to-t from-purple-300 to-pink-300"
+              className="teacher-lesson-activity__bar w-full rounded-t-2xl"
             />
           </div>
         ))}
       </div>
       <div className="mt-2 grid gap-1" style={{ gridTemplateColumns: `repeat(${values.length}, minmax(0, 1fr))` }}>
-        {values.map((point, index) => <span key={`${point.label}-label-${index}`} className="truncate text-center font-body text-[10px] font-700 text-purple-300">{point.label}</span>)}
+        {values.map((point, index) => <span key={`${point.label}-label-${index}`} className="teacher-lesson-activity__date truncate text-center font-body text-[10px] font-700">{point.label}</span>)}
       </div>
     </motion.section>
   );
 }
 
-function ScheduleCard({ workspace, lesson, copy, onOpen, onStart, onRequestChange }: { workspace: TeacherWorkspace; lesson: TeacherLesson; copy: typeof copyByLang.ru; onOpen: () => void; onStart: () => void; onRequestChange: () => void }) {
+function LessonCard({ workspace, lesson, copy, onOpen, onStart }: { workspace: TeacherWorkspace; lesson: TeacherLesson; copy: typeof copyByLang.ru; onOpen: () => void; onStart?: () => void }) {
   const group = groupForLesson(workspace, lesson);
   const status = lessonStatus(lesson);
   const students = studentsForLesson(workspace, lesson);
-  const isGroupLesson = Boolean(group) || lesson.type === 'group';
-  const completed = status === 'Completed';
-  const lessonDate = dateFromIso(lesson.date || todayIso());
-  const dayNumber = lessonDate.toLocaleDateString(langLocale(copy.lang), { day: '2-digit' });
-  const monthName = lessonDate.toLocaleDateString(langLocale(copy.lang), { month: 'short' });
-  const duration = lesson.durationMinutes || group?.lessonDurationMinutes || 60;
-  const title = isGroupLesson ? group?.name || lessonTarget(workspace, lesson) : students[0]?.name || lessonTarget(workspace, lesson);
+  const date = lesson.date ? dateFromIso(lesson.date) : null;
+  const validDate = date && !Number.isNaN(date.getTime()) ? date : null;
+  const target = group?.name || students.map(student => student.name).join(', ') || copyMissing(copy);
+  const course = lessonCourse(workspace, lesson);
+  const details = [
+    { label: copy.course, value: course === missingValue.en ? copyMissing(copy) : course },
+    { label: copy.unit, value: lessonUnit(workspace, lesson, copy) },
+    { label: copy.lesson, value: lessonNumberValue(workspace, lesson, copy) },
+  ];
   return (
-    <article className={`relative overflow-hidden rounded-3xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_45px_rgba(126,87,194,0.10)] ${
-      completed ? 'border-emerald-100 bg-white/55' : 'border-purple-100 bg-white/78'
-    }`}>
-      <div className="grid gap-4 lg:grid-cols-[110px_1fr_auto] lg:items-start">
-        <div className={`rounded-3xl border p-4 text-center ${completed ? 'border-emerald-100 bg-emerald-50/60' : 'border-pink-100 bg-gradient-to-br from-white to-pink-50/80'}`}>
-          <div className={`font-display text-3xl font-black ${completed ? 'text-emerald-600' : 'text-purple-700'}`}>
-            <GreenStrike active={completed}>{dayNumber}</GreenStrike>
-          </div>
-          <div className="font-body text-xs font-900 uppercase text-purple-300">{monthName}</div>
-          <div className={`mt-3 rounded-2xl px-3 py-2 font-display text-xl font-black ${completed ? 'bg-white/70 text-emerald-600' : 'bg-white/85 text-purple-700'}`}>
-            <GreenStrike active={completed}>{lesson.time}</GreenStrike>
-          </div>
+    <article className="teacher-lessons__card" data-status={status}>
+      <div className="teacher-lessons__card-top">
+        <span className="teacher-lessons__type">{lessonTypeLabel(lesson, copy)}</span>
+        <span className="teacher-lessons__status">{status === 'Completed' ? <CheckCircle2 size={13} aria-hidden="true" /> : <span aria-hidden="true" />}{statusLabel(status, copy)}</span>
+      </div>
+      <div className="teacher-lessons__card-main">
+        <div className="teacher-lessons__date" aria-label={validDate ? formatTeacherDate(lesson.date, copy.lang, false) : copyMissing(copy)}>
+          {validDate ? <><span>{validDate.toLocaleDateString(langLocale(copy.lang), { month: 'short' }).replace(/\.$/, '')}</span><strong>{validDate.getDate()}</strong><small>{validDate.getFullYear()}</small></> : <CalendarDays size={30} aria-hidden="true" />}
         </div>
-        <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-purple-100 px-3 py-1 font-body text-xs font-900 text-purple-700">{lessonTypeLabel(lesson, copy)}</span>
-            {statusBadge(status, copy)}
-          </div>
-          <h3 className="font-display text-2xl font-black text-purple-700">
-            <GreenStrike active={completed}>{title}</GreenStrike>
-          </h3>
-          <div className="mt-3 grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
-            <ScheduleInfo label={copy.duration} value={`${duration} ${copy.minutesShort}`} />
-            <ScheduleInfo label={copy.format} value={lessonTypeLabel(lesson, copy)} />
-            <ScheduleInfo label={copy.course} value={lessonCourse(workspace, lesson)} />
-            <ScheduleInfo label={copy.unit} value={lessonUnit(workspace, lesson, copy)} />
-            <ScheduleInfo label={copy.topic} value={lessonTopic(lesson, copy)} />
-            {!isGroupLesson && <ScheduleInfo label={copy.level} value={students[0] ? studentPlan(students[0], copy) : copyMissing(copy)} />}
-          </div>
-          {isGroupLesson && (
-            <div className="mt-4 rounded-3xl border border-purple-100 bg-white/60 p-3">
-              <div className="mb-2 font-body text-xs font-900 uppercase text-purple-300">{copy.studentsInGroup}</div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {students.map(student => (
-                  <div key={student.id} className="flex items-center justify-between gap-3 rounded-2xl bg-white/75 px-3 py-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <TeacherAvatar name={student.name} size="sm" />
-                      <span className="truncate font-body text-sm font-900 text-purple-700">{student.name}</span>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-pink-50 px-2.5 py-1 font-body text-[11px] font-900 text-pink-600">{studentPlan(student, copy)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2 lg:max-w-40 lg:justify-end">
-          {(status === 'Upcoming' || status === 'Ready' || status === 'In Progress') && <button type="button" onClick={onOpen} className={compactButton('purple')}>{copy.openLesson}</button>}
-          {status === 'Ready' && <button type="button" onClick={onStart} className={compactButton('green')}>{copy.startLesson}</button>}
-          {(status === 'Upcoming' || status === 'Rescheduled') && <button type="button" onClick={onRequestChange} className={compactButton('yellow')}>{copy.requestChange}</button>}
+        <div className="teacher-lessons__topic">
+          <p className="teacher-lessons__weekday">{validDate ? validDate.toLocaleDateString(langLocale(copy.lang), { weekday: 'long' }) : copyMissing(copy)}</p>
+          <h3>{lessonTopic(lesson, copy)}</h3>
+          <div className="teacher-lessons__student"><Users size={15} aria-hidden="true" /><span>{target}</span></div>
         </div>
       </div>
+      {group && students.length > 0 && <p className="teacher-lessons__roster"><span>{copy.students}:</span> {students.map(student => student.name).join(', ')}</p>}
+      <dl className="teacher-lessons__details">{details.map(detail => <div key={detail.label}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>
+      <footer className="teacher-lessons__card-footer">
+        <div className="teacher-lessons__time"><span><Clock3 size={18} aria-hidden="true" />{lesson.time || copyMissing(copy)}</span>{Boolean(lesson.durationMinutes || group?.lessonDurationMinutes) && <small>{lesson.durationMinutes || group?.lessonDurationMinutes} {copy.minutesShort}</small>}</div>
+        <div className="teacher-lessons__actions">
+          <button type="button" onClick={onOpen} className="teacher-lessons__open">{copy.openLesson}<ChevronRight size={17} aria-hidden="true" /></button>
+          {status === 'Ready' && onStart && <button type="button" onClick={onStart} className="teacher-lessons__start"><PlayCircle size={17} aria-hidden="true" />{copy.startLesson}</button>}
+        </div>
+      </footer>
     </article>
   );
 }
 
-function GreenStrike({ active, children }: { active: boolean; children: React.ReactNode }) {
-  return (
-    <span className="relative inline-block">
-      <span className={active ? 'opacity-85' : ''}>{children}</span>
-      {active && <span className="pointer-events-none absolute left-0 right-0 top-1/2 h-[3px] -translate-y-1/2 -rotate-1 rounded-full bg-emerald-400/80 shadow-[0_0_0_2px_rgba(209,250,229,0.9)]" />}
-    </span>
-  );
-}
-
-function ScheduleInfo({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="rounded-2xl border border-purple-100 bg-white/65 px-3 py-2">
-      <div className="font-body text-[11px] font-900 uppercase text-purple-300">{label}</div>
-      <div className="mt-0.5 truncate font-body text-sm font-900 text-purple-700">{value}</div>
-    </div>
-  );
-}
-
-function LessonCard({ workspace, lesson, copy, onOpen, onStart }: { workspace: TeacherWorkspace; lesson: TeacherLesson; copy: typeof copyByLang.ru; onOpen: () => void; onStart: () => void }) {
-  const group = groupForLesson(workspace, lesson);
-  const status = lessonStatus(lesson);
-  const students = studentsForLesson(workspace, lesson);
-  return (
-    <motion.article whileHover={{ y: -4 }} className={cardClass('overflow-hidden p-0')}>
-      <div className="border-b border-purple-100/70 bg-gradient-to-r from-white/85 via-pink-50/60 to-purple-50/60 p-5">
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="truncate font-display text-2xl font-black text-purple-700">{lessonTopic(lesson, copy)}</h3>
-            <p className="mt-1 font-body text-sm capitalize text-purple-400">{lessonDateLabel(lesson, copy)}</p>
-          </div>
-          {statusBadge(status, copy)}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <span className="rounded-full bg-white/80 px-3 py-1 font-body text-xs font-900 text-purple-600">{lessonTypeLabel(lesson, copy)}</span>
-          <span className="rounded-full bg-pink-50 px-3 py-1 font-body text-xs font-900 text-pink-600">{lessonTarget(workspace, lesson)}</span>
-        </div>
-      </div>
-      <div className="grid gap-3 p-5 md:grid-cols-2">
-        <ScheduleInfo label={copy.course} value={group?.course || courseForStudent(workspace, lesson.studentId)} />
-        <ScheduleInfo label={copy.unit} value={lessonUnit(workspace, lesson, copy)} />
-        <ScheduleInfo label={copy.lesson} value={lessonNumberValue(workspace, lesson, copy)} />
-        <ScheduleInfo label={copy.student} value={students.map(student => student.name).join(', ') || copyMissing(copy)} />
-      </div>
-      <div className="flex flex-wrap gap-2 px-5 pb-5">
-        <button type="button" onClick={onOpen} className="btn-magic px-4 py-2.5 text-sm text-white">{copy.openLesson}</button>
-        {status === 'Ready' && <button type="button" onClick={onStart} className={compactButton('green')}>{copy.startLesson}</button>}
-      </div>
-    </motion.article>
-  );
-}
-
-function HomeworkReviewCard({ workspace, homework, copy, onSaveReview }: { workspace: TeacherWorkspace; homework: TeacherHomework; copy: TeacherCopy; onSaveReview: (homework: TeacherHomework, patch: { teacherComment?: string; resultPercent?: number | null; starRating?: number | null; status?: 'reviewed' | 'revision_requested' }) => Promise<void> }) {
+function HomeworkReviewCard({ workspace, homework, copy, onSaveReview, onUpdateDueDate }: { workspace: TeacherWorkspace; homework: TeacherHomework; copy: TeacherCopy; onSaveReview: (homework: TeacherHomework, patch: { teacherComment?: string; resultPercent?: number | null; starRating?: number | null; status?: 'reviewed' | 'revision_requested' }) => Promise<void>; onUpdateDueDate: (homework: TeacherHomework, dueDate: string | null) => Promise<void> }) {
   const [comment, setComment] = useState(homework.teacherComment || '');
   const [stars, setStars] = useState(homework.starRating || 0);
+  const [dueDate, setDueDate] = useState(homework.dueDate || '');
   const [openWork, setOpenWork] = useState(false);
   const [openingSubmission, setOpeningSubmission] = useState(false);
   const [workError, setWorkError] = useState('');
@@ -3613,6 +3050,7 @@ function HomeworkReviewCard({ workspace, homework, copy, onSaveReview }: { works
     hasInteractiveResult ? `${copy.interactiveTask}: ${homework.interactiveScorePercent ?? homework.resultPercent ?? 100}%` : '',
   ].filter(Boolean);
   const meta = homeworkTypeMeta(homework.type, copy);
+  useEffect(() => setDueDate(homework.dueDate || ''), [homework.dueDate]);
   const openStudentSubmission = async () => {
     setWorkError('');
     if (!studentSubmissionUrl) {
@@ -3645,122 +3083,60 @@ function HomeworkReviewCard({ workspace, homework, copy, onSaveReview }: { works
       status,
     });
   };
+  const art: Record<string, string> = {
+    homework: 'grades-homework-books.png', practice: 'grades-practice-target.png',
+    grammar: 'grammar-book.png', listening: 'listening-headphones.png', checkpoint: 'grades-checkpoint-flag.png',
+  };
   return (
-    <motion.article layout whileHover={{ y: -3 }} className={cardClass('overflow-hidden p-0')}>
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div className="min-w-0 px-5 pt-5">
-          <h3 className="truncate font-display text-xl font-black text-purple-700">{homework.title}</h3>
-          <p className="mt-1 font-body text-xs text-purple-400">{student?.name || copy.student} · {group?.name || copy.individualLessons} · {formatTeacherDate(homework.dueDate, copy.lang, false)}</p>
-        </div>
-        <div className="flex flex-col items-end gap-2 px-5 pt-5">
-          <span className={`rounded-full border px-3 py-1 font-body text-xs font-900 ${meta.tone}`}>{meta.emoji} {meta.label}</span>
-          {statusBadge(homeworkState(homework), copy)}
+    <article className="teacher-review__card">
+      <div className="teacher-review__card-heading">
+        <span className="teacher-review__art"><img src={`/dashboard/${art[homework.type] || 'grades-homework-books.png'}`} alt="" /></span>
+        <div className="teacher-review__work-title">
+          <span className="teacher-review__type">{meta.label}</span>
+          <h3>{homework.title}</h3>
         </div>
       </div>
-      <div className="flex flex-wrap gap-2 px-5 pb-4">
-        <motion.button
-          type="button"
-          onClick={() => void openStudentSubmission()}
-          disabled={openingSubmission || !hasStudentSubmission}
-          whileHover={{ y: -2, scale: 1.01, transition: { duration: 0.1 } }}
-          whileTap={{ scale: 0.97, transition: { duration: 0.05 } }}
-          className="group relative overflow-hidden rounded-full border border-blue-100 bg-white px-4 py-2.5 font-body text-xs font-900 text-blue-600 shadow-sm transition-colors hover:border-pink-200 disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          <span className="absolute inset-0 bg-gradient-to-r from-blue-50 via-white to-pink-50 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
-          <span className="relative z-10 inline-flex items-center gap-2">
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-blue-50 text-blue-600 transition-transform duration-150 group-hover:rotate-6 group-hover:scale-105">
-              <ExternalLink className="h-4 w-4" />
-            </span>
-            {openingSubmission ? '...' : copy.openStudentSubmission}
-          </span>
-        </motion.button>
-        {homework.externalLink && (
-          <motion.button
-            type="button"
-            onClick={() => window.open(homework.externalLink!, '_blank', 'noopener,noreferrer')}
-            whileHover={{ y: -2, scale: 1.01, transition: { duration: 0.1 } }}
-            whileTap={{ scale: 0.97, transition: { duration: 0.05 } }}
-            className="group relative overflow-hidden rounded-full border border-pink-100 bg-white px-4 py-2.5 font-body text-xs font-900 text-purple-600 shadow-sm transition-colors hover:border-pink-200"
-          >
-            <span className="absolute inset-0 bg-gradient-to-r from-pink-50 via-white to-purple-50 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
-            <span className="relative z-10 inline-flex items-center gap-2">
-              <BookOpen className="h-4 w-4" />
-              {copy.openAssignedMaterial}
-            </span>
-          </motion.button>
-        )}
-        <button
-          type="button"
-          onClick={() => setOpenWork(prev => !prev)}
-          className="rounded-full border border-purple-100 bg-white/75 px-4 py-2.5 font-body text-xs font-900 text-purple-500 shadow-sm transition hover:border-pink-200 hover:bg-pink-50"
-        >
-          {openWork ? copy.close : copy.attachments}
+      <div className="teacher-review__student-row">
+        <div className="teacher-review__student">
+          <TeacherAvatar avatarId={student?.avatarId} name={student?.name || copy.student} size="sm" />
+          <div><strong>{student?.name || copy.student}</strong><span>{group?.name || copy.individualLessons}</span></div>
+        </div>
+        <span className="teacher-review__badge" data-status={homeworkState(homework)}>{statusLabel(homeworkState(homework), copy)}</span>
+      </div>
+      <div className="teacher-review__resources">
+        <button type="button" onClick={() => void openStudentSubmission()} disabled={openingSubmission || !hasStudentSubmission} className="teacher-review__open">
+          {openingSubmission ? <LoaderCircle size={18} className="animate-spin" /> : <Eye size={18} aria-hidden="true" />}
+          <span>{openingSubmission ? '...' : copy.openStudentSubmission}</span><ExternalLink size={15} aria-hidden="true" />
         </button>
-      </div>
-      <AnimatePresence initial={false}>
-        {openWork && (
-          <motion.div
-            initial={{ opacity: 0, height: 0, y: -6 }}
-            animate={{ opacity: 1, height: 'auto', y: 0 }}
-            exit={{ opacity: 0, height: 0, y: -6 }}
-            transition={{ duration: 0.18 }}
-            className="mx-5 mb-4 overflow-hidden rounded-3xl border border-blue-100 bg-gradient-to-br from-blue-50/80 via-white to-pink-50/70"
-          >
-            <div className="grid gap-3 p-4 md:grid-cols-3">
-              <InfoPill label={copy.student} value={student?.name || copyMissing(copy)} />
-              <InfoPill label={meta.label} value={homework.title} />
-              <InfoPill label={copy.studentSubmission} value={attachments.length ? attachments.join(', ') : copy.noStudentSubmission} />
-            </div>
-            {hasInteractiveResult && (
-              <div className="mx-4 mb-3 grid gap-2 rounded-2xl border border-blue-100 bg-white/85 p-3 font-body text-xs font-800 text-blue-600 sm:grid-cols-3">
-                <span>{copy.interactiveTask}</span>
-                <span>{copy.result}: {homework.interactiveScorePercent ?? homework.resultPercent ?? 100}%</span>
-                <span>{copy.stars}: {homework.starRating ?? 0}/5</span>
-              </div>
-            )}
-            {workError && (
-              <div className="mx-4 mb-3 rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 font-body text-xs font-900 text-rose-600">
-                {workError}
-              </div>
-            )}
-            {!hasStudentSubmission && (
-              <div className="mx-4 mb-3 rounded-2xl border border-yellow-100 bg-yellow-50 px-3 py-2 font-body text-xs font-900 text-yellow-700">
-                {copy.noStudentSubmission}
-              </div>
-            )}
-            {homework.externalLink && (
-              <div className="px-4 pb-3">
-                <a href={homework.externalLink} target="_blank" rel="noreferrer" className="inline-flex rounded-full border border-pink-100 bg-white/85 px-3 py-1.5 font-body text-xs font-900 text-purple-600 shadow-sm">
-                  {copy.openAssignedMaterial}
-                </a>
-              </div>
-            )}
-            {attachments.length > 0 && (
-              <div className="flex flex-wrap gap-2 px-4 pb-4">
-                {attachments.map(item => (
-                  <span key={item} className="rounded-full border border-white/80 bg-white/80 px-3 py-1.5 font-body text-xs font-900 text-purple-500 shadow-sm">📎 {item}</span>
-                ))}
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div className="px-5 pb-5">
-        <textarea
-          value={comment}
-          onChange={event => setComment(event.target.value)}
-          placeholder={copy.shortFeedback}
-          className="min-h-24 w-full rounded-3xl border-2 border-pink-100 bg-white/85 p-4 font-body text-sm leading-6 text-purple-700 outline-none transition focus:border-pink-200 focus:bg-white focus:shadow-[0_0_0_5px_rgba(244,114,182,0.08)]"
-        />
-        <div className="mt-3">
-          <StarRating value={stars} onChange={setStars} copy={copy} />
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" onClick={() => saveDraft('reviewed')} className={compactButton('green')}>{copy.markDone}</button>
-          <button type="button" onClick={() => saveDraft('revision_requested')} className={compactButton('yellow')}>{copy.returnRevision}</button>
+        <div className="teacher-review__resource-links">
+          {homework.externalLink && <button type="button" onClick={() => window.open(homework.externalLink!, '_blank', 'noopener,noreferrer')}>{copy.openAssignedMaterial}</button>}
+          <button type="button" aria-expanded={openWork} onClick={() => setOpenWork(prev => !prev)}>{openWork ? copy.close : copy.attachments}{attachments.length > 0 && <b>{attachments.length}</b>}</button>
         </div>
       </div>
-    </motion.article>
+      {homework.type === 'checkpoint' ? (
+        <div className="teacher-review__due-editor">
+          <label htmlFor={`review-due-${homework.id}`}><CalendarDays size={15} aria-hidden="true" />{copy.lang === 'en' ? 'Due date' : copy.lang === 'ua' ? 'Здати до' : 'Сдать до'}</label>
+          <div><HomeworkDueDate id={`review-due-${homework.id}`} value={dueDate} lang={copy.lang} onChange={setDueDate} />
+            <button type="button" className="teacher-review__secondary" disabled={dueDate === (homework.dueDate || '')} onClick={() => void onUpdateDueDate(homework, dueDate || null)}>{copy.save}</button>
+          </div>
+        </div>
+      ) : homework.dueDate && <div className="teacher-review__due"><CalendarDays size={15} aria-hidden="true" />{formatTeacherDate(homework.dueDate, copy.lang, false)}</div>}
+      {openWork && <div className="teacher-review__details">
+        <strong>{copy.studentSubmission}</strong>
+        <p>{attachments.length ? attachments.join(' · ') : copy.noStudentSubmission}</p>
+        {hasInteractiveResult && <div className="teacher-review__result"><span>{copy.interactiveTask}</span><b>{homework.interactiveScorePercent ?? homework.resultPercent ?? 100}%</b></div>}
+        {workError && <p role="alert">{workError}</p>}
+      </div>}
+      <div className="teacher-review__feedback">
+        <label htmlFor={`review-comment-${homework.id}`}>{copy.teacherComment}</label>
+        <textarea id={`review-comment-${homework.id}`} value={comment} onChange={event => setComment(event.target.value)} placeholder={copy.shortFeedback} />
+        <StarRating value={stars} onChange={setStars} copy={copy} />
+      </div>
+      <div className="teacher-review__actions">
+        <button type="button" onClick={() => saveDraft('revision_requested')} className="teacher-review__secondary"><RefreshCw size={15} aria-hidden="true" />{copy.returnRevision}</button>
+        <button type="button" onClick={() => saveDraft('reviewed')} className="teacher-review__done trial-booking-start-button shop-button-static-gradient">{copy.markDone}</button>
+      </div>
+    </article>
   );
 }
 
@@ -3777,27 +3153,14 @@ function homeworkTypeMeta(type: string, copy: TeacherCopy) {
 
 function StarRating({ value, onChange, copy }: { value: number; onChange: (value: number) => void; copy: TeacherCopy }) {
   return (
-    <div className="rounded-3xl border border-yellow-100 bg-gradient-to-br from-white via-yellow-50/60 to-pink-50/50 p-3">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <span className="font-body text-xs font-900 text-purple-400">{copy.stars}</span>
-        <span className="rounded-full bg-white/80 px-2.5 py-1 font-body text-xs font-900 text-yellow-600 shadow-sm">{value}/5</span>
-      </div>
-      <div className="flex gap-1.5">
-        {[1, 2, 3, 4, 5].map(star => {
-          const active = star <= value;
-          return (
-            <motion.button
-              key={star}
-              type="button"
-              onClick={() => onChange(star)}
-              whileHover={{ y: -2, scale: 1.08, rotate: -4, transition: { duration: 0.1 } }}
-              whileTap={{ scale: 0.9, transition: { duration: 0.05 } }}
-              className="rounded-2xl bg-white/75 p-2 shadow-sm transition-colors hover:bg-yellow-50"
-            >
-              <Star className={`h-6 w-6 transition-colors ${active ? 'fill-yellow-300 text-yellow-400' : 'fill-transparent text-yellow-300'}`} />
-            </motion.button>
-          );
-        })}
+    <div className="teacher-review__rating">
+      <div className="teacher-review__rating-label"><span>{copy.stars}</span><b>{value}<span>/5</span></b></div>
+      <div className="teacher-review__stars" role="group" aria-label={copy.stars}>
+        {[1, 2, 3, 4, 5].map(star => (
+          <button key={star} type="button" aria-label={`${star}/5`} aria-pressed={star <= value} onClick={() => onChange(star)}>
+            <img src="/dashboard/rating-user-star.png?v=20260815" alt="" aria-hidden="true" draggable={false} />
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -3805,14 +3168,14 @@ function StarRating({ value, onChange, copy }: { value: number; onChange: (value
 
 function StudentsList({ students, workspace, copy }: { students: TeacherStudent[]; workspace: TeacherWorkspace; copy: TeacherCopy }) {
   return (
-    <Panel title={copy.studentsLabel}>
-      <div className="overflow-x-auto">
-        <table className="w-full">
-          <thead><tr className="border-b border-purple-100 bg-white/45">{[copy.student, copy.level, copy.attendance, copy.homework, copy.nextLessonTable].map(header => <th key={header} className="px-4 py-4 text-left font-display text-sm font-bold text-purple-600">{header}</th>)}</tr></thead>
-          <tbody>{students.map(student => <tr key={student.id} className="border-b border-purple-50"><td className="px-4 py-4"><div className="flex items-center gap-3"><TeacherAvatar name={student.name} size="sm" /><div><div className="font-body text-sm font-900 text-purple-700">{student.name}</div><div className="font-body text-xs text-purple-300">{student.email}</div></div></div></td><td className="px-4 py-4 font-body text-sm text-purple-500">{student.level || copyMissing(copy)}</td><td className="px-4 py-4 font-body text-sm text-purple-500">{student.attendance}%</td><td className="px-4 py-4 font-body text-sm text-purple-500">{workspace.homeworks.filter(item => item.studentId === student.id).length}</td><td className="px-4 py-4 font-body text-sm text-purple-500">{formatLessonMoment(student.nextLesson, copy.lang)}</td></tr>)}</tbody>
-        </table>
-      </div>
-    </Panel>
+    <section className="teacher-groups__students">
+      <div className="teacher-groups__section-heading"><h2>{copy.studentsLabel}</h2><span>{students.length}</span></div>
+      <div className="teacher-groups__student-grid">{students.map(student => <article key={student.id} className="teacher-groups__student-card">
+        <div className="teacher-groups__student-header"><TeacherAvatar avatarId={student.avatarId} name={student.name} size="md" /><div><Link to={`/teacher/students/${student.id}`}>{student.name}</Link><p>{student.email}</p></div><span>{student.level || copyMissing(copy)}</span></div>
+        <dl><div><dt>{copy.attendance}</dt><dd>{student.attendance}%</dd></div><div><dt>{copy.homework}</dt><dd>{workspace.homeworks.filter(item => item.studentId === student.id).length}</dd></div><div><dt>{copy.nextLessonTable}</dt><dd>{formatLessonMoment(student.nextLesson, copy.lang)}</dd></div></dl>
+      </article>)}</div>
+      {!students.length && <div className="teacher-groups__empty"><h3>{copy.noStudentMatches}</h3></div>}
+    </section>
   );
 }
 
@@ -3837,22 +3200,19 @@ function Panel({ title, action, children }: { title: string; action?: React.Reac
   );
 }
 
-function MetricCard({ icon: Icon, label, value }: { icon: typeof Users; label: string; value: string | number }) {
+function MetricCard({ label, value }: { label: string; value: string | number }) {
   return (
-    <motion.div whileHover={{ y: -4, scale: 1.01, transition: { duration: 0.12 } }} whileTap={{ scale: 0.99, transition: { duration: 0.05 } }} className={cardClass('group p-4 transition-shadow hover:shadow-[0_20px_55px_rgba(126,87,194,0.13)]')}>
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-50 to-purple-50 text-purple-500 transition-transform duration-150 group-hover:rotate-3 group-hover:scale-105">
-        <Icon className="h-5 w-5" />
-      </div>
-      <div className="font-display text-2xl font-black text-purple-700">{value}</div>
-      <div className="mt-1 font-body text-xs font-900 text-purple-400">{label}</div>
-    </motion.div>
+    <div className="teacher-student-metric">
+      <h3 className="teacher-student-metric__label">{label}</h3>
+      <strong className="teacher-student-metric__value">{value}</strong>
+    </div>
   );
 }
 
-function CompactEmpty({ icon: Icon, emoji, title, description }: { icon: typeof Users; emoji?: string; title: string; description: string }) {
+function CompactEmpty({ icon: Icon, emoji, hideIcon = false, title, description }: { icon: typeof Users; emoji?: string; hideIcon?: boolean; title: string; description: string }) {
   return (
-    <div className="rounded-3xl border border-purple-100 bg-white/70 p-6 text-center shadow-sm">
-      {emoji ? <div className="mb-3 text-4xl leading-none">{emoji}</div> : <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-100 text-purple-500"><Icon className="h-6 w-6" /></div>}
+    <div className={`rounded-3xl border border-purple-100 bg-white/70 text-center shadow-sm ${hideIcon ? 'flex flex-col items-center justify-center px-6 py-12' : 'p-6'}`}>
+      {!hideIcon && (emoji ? <div className="mb-3 text-4xl leading-none">{emoji}</div> : <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-100 text-purple-500"><Icon className="h-6 w-6" /></div>)}
       <h2 className="font-display text-xl font-black text-purple-700">{title}</h2>
       <p className="mt-1 font-body text-sm text-purple-400">{description}</p>
     </div>
@@ -3891,62 +3251,11 @@ function LessonRow({ workspace, lesson, copy, onOpen }: { workspace: TeacherWork
   );
 }
 
-function HomeworkMiniRow({ workspace, homework, copy }: { workspace: TeacherWorkspace; homework: TeacherHomework; copy: TeacherCopy }) {
-  const student = workspace.students.find(item => item.id === homework.studentId);
-  const stars = homework.starRating || 0;
-  const meta = homeworkTypeMeta(homework.type, copy);
-  return (
-    <motion.div
-      whileHover={{ y: -2, scale: 1.006, transition: { duration: 0.1 } }}
-      className="rounded-3xl border border-pink-100 bg-gradient-to-br from-white via-pink-50/45 to-purple-50/45 p-3 shadow-sm"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="truncate font-body text-sm font-900 text-purple-700">{meta.emoji} {homework.title}</div>
-          <div className="mt-1 font-body text-xs text-purple-400">{student?.name || copy.student} · {formatTeacherDate(homework.submittedAt || homework.dueDate, copy.lang, false)}</div>
-        </div>
-        {statusBadge(homeworkState(homework), copy)}
-      </div>
-      <div className="mt-3 flex items-center gap-1.5">
-        {[1, 2, 3, 4, 5].map(item => (
-          <Star key={item} className={`h-4 w-4 ${item <= stars ? 'fill-yellow-300 text-yellow-400' : 'fill-transparent text-yellow-300'}`} />
-        ))}
-      </div>
-    </motion.div>
-  );
-}
-
-function NotificationMini({ notification, copy }: { notification: TeacherNotification; copy: TeacherCopy }) {
-  const tone = dashboardNotificationTone(notification.type);
-  return (
-    <motion.div
-      whileHover={{ y: -2, scale: 1.004, transition: { duration: 0.1 } }}
-      className={`relative overflow-hidden rounded-3xl border p-3 shadow-sm ${tone.card}`}
-    >
-      <span className={`absolute bottom-0 left-0 top-0 w-1.5 ${tone.bar}`} />
-      <div className="ml-2 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className={`font-body text-sm font-900 ${tone.title}`}><span className="mr-2">{tone.emoji}</span>{notificationTypeLabel(notification.type, copy)}</div>
-          <div className="mt-1 truncate font-body text-xs text-purple-400">{notification.text}</div>
-        </div>
-        <span className={`rounded-full px-3 py-1 font-body text-[11px] font-900 ${tone.badge}`}>{formatTeacherDate(notification.date, copy.lang, false)}</span>
-      </div>
-    </motion.div>
-  );
-}
-
 function dashboardLessonTone(status: string) {
   if (status === 'Cancelled') return { emoji: '⛔', border: 'border-red-200', bar: 'bg-red-400', time: 'bg-red-50 text-red-600' };
   if (status === 'Rescheduled') return { emoji: '🟡', border: 'border-yellow-200', bar: 'bg-yellow-400', time: 'bg-yellow-50 text-yellow-700' };
   if (status === 'Completed') return { emoji: '✅', border: 'border-emerald-200', bar: 'bg-emerald-400', time: 'bg-emerald-50 text-emerald-700' };
   return { emoji: '🗓️', border: 'border-purple-100', bar: 'bg-purple-300', time: 'bg-purple-50 text-purple-700' };
-}
-
-function dashboardNotificationTone(type: string) {
-  if (type === 'Lesson cancelled') return { emoji: '⛔', card: 'border-red-200 bg-red-50/70', bar: 'bg-red-400', title: 'text-red-600', badge: 'bg-white/85 text-red-600' };
-  if (type === 'Lesson rescheduled') return { emoji: '🟡', card: 'border-yellow-200 bg-yellow-50/75', bar: 'bg-yellow-400', title: 'text-yellow-700', badge: 'bg-white/85 text-yellow-700' };
-  if (type === 'Homework received') return { emoji: '📚', card: 'border-pink-100 bg-pink-50/60', bar: 'bg-pink-300', title: 'text-pink-600', badge: 'bg-white/85 text-pink-600' };
-  return { emoji: '✨', card: 'border-purple-100 bg-white/70', bar: 'bg-purple-300', title: 'text-purple-700', badge: 'bg-purple-50 text-purple-600' };
 }
 
 function FilterSearch({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
@@ -3972,8 +3281,16 @@ function InfoLine({ label, value }: { label: string; value: string | number }) {
   return <div className="flex justify-between gap-3"><span>{label}</span><b className="text-right text-purple-700">{value}</b></div>;
 }
 
-function InfoPill({ label, value }: { label: string; value: string | number }) {
-  return <div className="rounded-2xl border border-purple-100 bg-white/70 px-4 py-3"><div className="font-body text-xs font-900 uppercase text-purple-300">{label}</div><div className="mt-1 font-body text-sm font-900 text-purple-700">{value}</div></div>;
+function InfoPill({ icon: Icon, iconSrc, label, value, detail, prominent = false }: { icon: typeof Star; iconSrc?: string; label: string; value: string | number; detail?: string; prominent?: boolean }) {
+  return (
+    <article className="teacher-student-detail" data-prominent={prominent}>
+      <div className="teacher-student-detail__heading">{iconSrc ? <img className="teacher-student-detail__star" src={iconSrc} alt="" aria-hidden="true" draggable={false} /> : <Icon size={16} aria-hidden="true" />}<h3>{label}</h3></div>
+      <div className="teacher-student-detail__content">
+        <div className="teacher-student-detail__value">{value}</div>
+        {detail && <span className="teacher-student-detail__time"><Clock3 size={12} aria-hidden="true" />{detail.slice(0, 5)}</span>}
+      </div>
+    </article>
+  );
 }
 
 function Field({ label, value, onChange, type = 'text' }: { label: string; value: string; onChange: (value: string) => void; type?: string }) {
@@ -3985,29 +3302,21 @@ function Field({ label, value, onChange, type = 'text' }: { label: string; value
   );
 }
 
-function NoteRow({ note, copy, onTogglePin, onRequestDelete }: { note: LocalNote; copy: TeacherCopy; onTogglePin?: (id: string) => void; onRequestDelete?: (note: LocalNote) => void }) {
+function NoteRow({ note, copy, unpinLabel, onTogglePin, onRequestDelete }: { note: LocalNote; copy: TeacherCopy; unpinLabel: string; onTogglePin?: (id: string) => void; onRequestDelete?: (note: LocalNote) => void }) {
   return (
-    <motion.div layout whileHover={{ y: -3, scale: 1.005 }} className={`rounded-3xl border p-4 transition ${note.pinned ? 'border-yellow-200 bg-yellow-50/70 shadow-sm' : 'border-purple-100 bg-white/70 hover:border-pink-200 hover:bg-white/90'}`}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {note.pinned && <span className="rounded-full bg-yellow-100 px-3 py-1 font-body text-xs font-900 text-yellow-700">📌 {copy.pinned}</span>}
-          <span className="rounded-full bg-pink-100 px-3 py-1 font-body text-xs font-900 text-pink-700">{noteTypeLabel(note.type, copy)}</span>
-        </div>
-        <div className="flex gap-2">
-          {onTogglePin && (
-            <button type="button" onClick={() => onTogglePin(note.id)} className={`rounded-full px-3 py-1 font-body text-xs font-900 transition ${note.pinned ? 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200' : 'bg-white/80 text-purple-500 hover:bg-purple-100 hover:text-purple-700'}`}>
-              📌
-            </button>
-          )}
-          {onRequestDelete && (
-            <button type="button" onClick={() => onRequestDelete(note)} className="rounded-full bg-white/80 px-3 py-1 font-body text-xs font-900 text-red-500 transition hover:bg-red-50 hover:text-red-600">
-              🗑️ {copy.deleteNote}
-            </button>
-          )}
+    <article className="teacher-notes__card" data-pinned={Boolean(note.pinned)} data-admin={note.type === 'Visible to Admin'}>
+      <div className="teacher-notes__card-top">
+        <span className="teacher-notes__badge">{noteTypeLabel(note.type, copy)}</span>
+        <div className="teacher-notes__card-actions">
+          {onTogglePin && <button type="button" className="teacher-notes__icon-button" aria-pressed={Boolean(note.pinned)} aria-label={note.pinned ? unpinLabel : copy.pinNote} title={note.pinned ? unpinLabel : copy.pinNote} onClick={() => onTogglePin(note.id)}>{note.pinned ? <PinOff size={17} /> : <Pin size={17} />}</button>}
+          {onRequestDelete && <button type="button" className="teacher-notes__icon-button teacher-notes__remove" aria-label={copy.deleteNote} title={copy.deleteNote} onClick={() => onRequestDelete(note)}><Trash2 size={17} /></button>}
         </div>
       </div>
-      <p className="font-body text-sm text-purple-600">{note.text}</p>
-      <div className="mt-2 font-body text-xs text-purple-300">{formatTeacherDate(note.createdAt, copy.lang)}</div>
-    </motion.div>
+      <p className="teacher-notes__text">{note.text}</p>
+      <div className="teacher-notes__card-footer">
+        <time dateTime={note.createdAt}><Clock3 size={13} aria-hidden="true" />{formatTeacherDate(note.createdAt, copy.lang)}</time>
+        {note.pinned && <span><Pin size={12} aria-hidden="true" />{copy.pinned}</span>}
+      </div>
+    </article>
   );
 }

@@ -55,7 +55,7 @@ export default function Login({ lang }: { lang: Lang }) {
 
   return (
       <AuthPageShell tone="pink">
-      <AuthHeader icon="📖" title={t(lang, 'login_title')} subtitle={t(lang, 'login_sub')} />
+      <AuthHeader icon="📖" iconSrc="/auth/login-vetoschool-sticker.png" title={t(lang, 'login_title')} subtitle={t(lang, 'login_sub')} />
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
@@ -74,7 +74,7 @@ export default function Login({ lang }: { lang: Lang }) {
 
         {error && <AuthAlert>{error}</AuthAlert>}
 
-        <button type="submit" disabled={loading} className="btn-magic w-full py-4 text-white font-display font-bold text-lg mt-2 disabled:opacity-70">
+        <button type="submit" disabled={loading} className="trial-booking-start-button inline-flex w-full items-center justify-center rounded-full py-4 text-center text-white font-display font-bold text-lg mt-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-pink-200 disabled:opacity-70 disabled:hover:filter-none">
           {loading ? t(lang, 'login_loading') : t(lang, 'login_btn')}
         </button>
       </form>
@@ -85,9 +85,9 @@ export default function Login({ lang }: { lang: Lang }) {
         <div className="h-px flex-1 bg-purple-100" />
       </div>
 
-      <GoogleButton onClick={handleGoogle} loading={googleLoading} label={copy.google} />
+      <GoogleButton onClick={handleGoogle} loading={googleLoading} label={copy.google} iconSrc="/auth/google-sticker.png" />
 
-      <AuthFooterLink to="/register" muted={t(lang, 'login_no_account')} label={t(lang, 'login_join')} />
+      <AuthFooterLink to="/register" muted={t(lang, 'login_no_account')} label={t(lang, 'login_join')} iconSrc="/auth/register-rocket-sticker.png" />
     </AuthPageShell>
   );
 }

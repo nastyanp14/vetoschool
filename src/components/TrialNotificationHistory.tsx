@@ -90,72 +90,44 @@ export default function TrialNotificationHistory({ bookingId, lang }: { bookingI
     }, new Map<string, TrialNotificationLogEntry>()).values(),
   );
 
+  const eventLabel = (event: string) => {
+    const titles: Record<string, [string, string, string]> = {
+      trial_request_created: ['Заявка получена', 'Заявку отримано', 'Request received'],
+      trial_request_confirmed: ['Урок подтверждён', 'Урок підтверджено', 'Lesson confirmed'],
+      trial_reminder_24h: ['Напоминание за 24 часа', 'Нагадування за 24 години', '24-hour reminder'],
+      trial_reminder_1h: ['Напоминание за час', 'Нагадування за годину', '1-hour reminder'],
+      trial_reminder_10m: ['Напоминание за 10 минут', 'Нагадування за 10 хвилин', '10-minute reminder'],
+      trial_request_rescheduled: ['Урок перенесён', 'Урок перенесено', 'Lesson rescheduled'],
+      trial_request_cancelled: ['Урок отменён', 'Урок скасовано', 'Lesson cancelled'],
+      trial_request_completed: ['Урок проведён', 'Урок проведено', 'Lesson completed'],
+      trial_request_converted: ['Ученик зачислен', 'Учня зараховано', 'Student enrolled'],
+      trial_request_no_show: ['Пропуск урока', 'Пропуск уроку', 'Lesson missed'],
+      trial_recommendation_ready: ['Рекомендация готова', 'Рекомендація готова', 'Recommendation ready'],
+    };
+    return titles[event]?.[{ ru: 0, ua: 1, en: 2 }[lang]] || (event.startsWith('trial_reminder_') ? { ru: 'Напоминание об уроке', ua: 'Нагадування про урок', en: 'Lesson reminder' }[lang] : event);
+  };
+
   return (
-    <section className="grid gap-3 rounded-3xl bg-purple-50/60 p-4 dark:bg-white/10">
-      <div className="flex items-center justify-between gap-2">
-        <h4 className="flex items-center gap-2 font-display text-lg font-black text-purple-700 dark:text-purple-100">
-          <BellRing className="h-4 w-4" aria-hidden="true" />
-          {labels.title}
-        </h4>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex items-center gap-1 rounded-full px-2 py-1 font-body text-xs font-bold text-purple-500 transition hover:bg-white/70 dark:text-purple-200 dark:hover:bg-white/10"
-        >
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-          {labels.reload}
+    <section className="trial-history" aria-label={labels.title}>
+      <div className="trial-history__heading">
+        <h4><BellRing size={17} aria-hidden="true" />{labels.title}</h4>
+        <button type="button" onClick={() => void load()} disabled={loading || !!resending} className="trial-admin__icon-button" aria-label={labels.reload}>
+          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
         </button>
       </div>
-
-      {error && <p className="font-body text-xs font-bold text-red-500">{error}</p>}
-      {message && <p className="font-body text-xs font-bold text-green-600 dark:text-green-300">{message}</p>}
-
-      {!loading && items.length === 0 && (
-        <p className="font-body text-xs font-semibold text-purple-400 dark:text-purple-300">{labels.empty}</p>
-      )}
-
-      <ul className="grid gap-2">
-        {items.map(item => (
-          <li key={item.id} className="rounded-2xl bg-white/80 px-3 py-2 dark:bg-white/10">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 font-body text-xs font-black text-purple-700 dark:text-purple-100">
-                {item.channel === 'email'
-                  ? <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                  : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
-                {item.event_type}
-              </span>
-              <span className="font-body text-[11px] font-bold text-purple-400 dark:text-purple-300">
-                {labels.statuses[item.status] || item.status} · {labels.version} {item.event_version}
-              </span>
-            </div>
-            <p className="mt-0.5 font-body text-[11px] font-semibold text-purple-400 dark:text-purple-300">
-              {item.recipient_email || item.telegram_chat_id} · {item.language.toUpperCase()} · {timeLabel(item.sent_at || item.created_at, lang)}
-            </p>
-            {item.error_message && (
-              <p className="mt-0.5 font-body text-[11px] font-bold text-red-500">{item.error_message}</p>
-            )}
-          </li>
-        ))}
+      {error && <p className="trial-history__error" role="alert">{error}</p>}
+      {message && <p className="trial-history__message" role="status">{message}</p>}
+      {loading && <p className="trial-history__loading" role="status"><Loader2 size={18} className="animate-spin" aria-hidden="true" /></p>}
+      {!loading && !error && items.length === 0 && <p className="trial-admin__hint">{labels.empty}</p>}
+      <ul className="trial-history__list">
+        {items.map(item => <li key={item.id}>
+          <span className="trial-history__icon">{item.channel === 'email' ? <Mail size={16} aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}</span>
+          <div className="trial-history__entry"><div><strong title={item.event_type}>{eventLabel(item.event_type)}</strong><span data-status={item.status}>{labels.statuses[item.status] || item.status}</span></div><p>{item.recipient_email || item.telegram_chat_id} · {item.language.toUpperCase()}</p><small>{timeLabel(item.sent_at || item.created_at, lang)} · {labels.version} {item.event_version}</small>{item.error_message && <p className="trial-history__error">{item.error_message}</p>}</div>
+        </li>)}
       </ul>
-
-      {latestByEvent.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {latestByEvent.map(item => (
-            <button
-              key={`resend-${item.event_type}`}
-              type="button"
-              onClick={() => void resend(item.event_type)}
-              disabled={!!resending}
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-purple-100 px-3 py-1.5 font-body text-xs font-black text-purple-600 transition hover:bg-pink-100 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white/10 dark:text-purple-100"
-            >
-              {resending === item.event_type
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-              {labels.resend}: {item.event_type}
-            </button>
-          ))}
-        </div>
-      )}
+      {latestByEvent.length > 0 && <div className="trial-history__resend">{latestByEvent.map(item => <button key={item.event_type} type="button" onClick={() => void resend(item.event_type)} disabled={!!resending || loading} className="trial-admin__button trial-admin__button--quiet">
+        {resending === item.event_type ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />}{labels.resend}: {eventLabel(item.event_type)}
+      </button>)}</div>}
     </section>
   );
 }

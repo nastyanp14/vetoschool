@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, BookOpen, Download, Headphones, Image, Languages, Lightbulb, Loader2, MessageSquareQuote, Play, Plus, RefreshCw, Save, Sparkles, Table2, Trash2, Type, Upload, Volume2, Wand2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, BookOpen, ChevronDown, Download, Headphones, Image, Languages, Lightbulb, List, ListOrdered, Loader2, MessageSquareQuote, Play, Plus, RefreshCw, Sparkles, Table2, Trash2, Type, Upload, Volume2, Wand2 } from 'lucide-react';
 import type { InteractiveTask } from '../lib/workbooks';
 import { uploadWorkbookAsset } from '../lib/workbooks';
 import {
@@ -8,18 +8,20 @@ import {
 } from '../lib/theory';
 import { toast } from 'sonner';
 import {
-  DEFAULT_ELEVENLABS_MODEL_ID, DEFAULT_ELEVENLABS_VOICE_ID, deleteCardAudio,
-  deleteLessonAudioBlock, generateCardAudio, generateLessonAudioBlock, signedLessonAudioUrl,
+  deleteCardAudio, deleteLessonAudioBlock, signedLessonAudioUrl,
 } from '../lib/cardAudio';
-import { persistFunctionalLocalStorage, readFunctionalLocalStorage } from '../lib/cookieConsent';
 import type { Lang } from '../lib/i18n';
+import { loadAmericanIpaDictionary, lookupAmericanPronunciations, normalizeIpaWord } from '../lib/ipaDictionary';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-const emojiChoices = ['🌸','🌈','⭐','❤️','🍎','🍓','🍊','🍋','🥕','🐶','🐱','🐰','🦋','🌻','☀️','🌙','☁️','🏠','🚗','✈️','📚','✏️','🎨','🎵','🔢','🔤','😊','😢','😴','🖐️','👀','👂','👄','👩‍🏫','👦','👧'];
+const WorkbookEmojiPicker = lazy(() => import('./WorkbookEmojiPicker'));
 
 const inputClass = 'w-full rounded-2xl border border-pink-100 bg-white px-4 py-3 font-body text-sm font-bold text-purple-700 outline-none transition placeholder:text-purple-200 focus:border-purple-300 focus:ring-4 focus:ring-purple-100/60 dark:border-purple-700 dark:bg-[#241331] dark:text-purple-100';
-const tinyButton = 'inline-flex items-center justify-center rounded-xl border border-purple-100 bg-white p-2 text-purple-400 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 disabled:opacity-30 dark:border-purple-700 dark:bg-[#241331]';
-const ELEVENLABS_VOICE_STORAGE_KEY = 'vetoschool-elevenlabs-voice-id';
-const ELEVENLABS_MODEL_STORAGE_KEY = 'vetoschool-elevenlabs-model-id';
+const tinyButton = 'inline-flex h-9 w-9 shrink-0 self-center items-center justify-center rounded-full border border-purple-100 bg-white p-0 text-purple-400 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 disabled:opacity-30 dark:border-purple-700 dark:bg-[#241331]';
+const removeItemButton = 'wb-theory-remove-photo rounded-full border border-red-100 bg-white px-3 py-2 text-xs font-black text-red-400 hover:bg-red-50 dark:border-red-900 dark:bg-[#241331]';
+const addItemButton = 'wb-theory-add-word inline-flex items-center gap-2 rounded-2xl bg-purple-100 px-4 py-2 text-sm font-black text-purple-700 hover:bg-purple-200 dark:bg-purple-900 dark:text-purple-100';
+const imageUploadButton = 'wb-theory-primary inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border border-purple-100 bg-white px-3 py-2 text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 dark:border-purple-700 dark:bg-[#241331] dark:text-purple-200';
 
 const theoryCopy = {
   ru: {
@@ -27,6 +29,7 @@ const theoryCopy = {
     moveDown: 'Ниже',
     deleteBlock: 'Удалить блок',
     blockTitle: 'Заголовок блока',
+    textStyle: 'Тип текста',
     paragraph: 'Обычный текст',
     numbered: 'Нумерованный список',
     bulleted: 'Список',
@@ -38,17 +41,10 @@ const theoryCopy = {
     loading: 'Загрузка…',
     replacePronunciation: 'Заменить произношение',
     addPronunciation: 'Добавить произношение',
-    saveTheoryFirst: 'Сначала сохраните теоретический урок',
-    fillEnglishFirst: 'Сначала заполните английский текст карточки',
-    voiceIdRequired: 'Укажите Voice ID ElevenLabs',
-    audioRegenerated: 'Аудио перегенерировано',
-    audioGenerated: 'Аудио сгенерировано',
-    audioGenerateError: 'Не удалось сгенерировать аудио',
-    audioDeleted: 'Сгенерированное аудио удалено',
+    audioPlayError: 'Не удалось воспроизвести аудио',
+    audioDeleted: 'Аудио удалено',
     audioDeleteError: 'Не удалось удалить аудио',
     mp3Unavailable: 'MP3 недоступен для скачивания',
-    regenerate: 'Перегенерировать',
-    generateAudio: 'Сгенерировать аудио',
     play: 'Прослушать',
     downloadMp3: 'Скачать MP3',
     deleteAudio: 'Удалить аудио',
@@ -63,6 +59,10 @@ const theoryCopy = {
     wordPlaceholder: 'Слово: flower',
     translationPlaceholder: 'Перевод: цветок',
     transcriptionPlaceholder: 'Транскрипция: [ˈflaʊə]',
+    autoTranscription: 'Автозаполнить IPA',
+    pronunciationVariant: 'Вариант произношения',
+    ipaNotFound: 'Слово не найдено в словаре. Транскрипцию можно ввести вручную.',
+    ipaUnavailable: 'Локальный словарь недоступен. Транскрипцию можно ввести вручную.',
     deleteWord: 'Удалить слово',
     addWord: 'Добавить слово',
     tableTitle: 'Название таблицы',
@@ -72,6 +72,7 @@ const theoryCopy = {
     imageUploadError: 'Не удалось загрузить изображение',
     imageUploaded: 'Изображение загружено',
     imageTitle: 'Заголовок изображения',
+    imageSize: 'Размер изображения',
     small: 'Небольшое',
     medium: 'Среднее',
     imageCaption: 'Подпись под изображением',
@@ -85,6 +86,7 @@ const theoryCopy = {
     uploadAudio: 'Загрузить аудио',
     audioAttached: 'Аудио прикреплено:',
     ruleTitle: 'Название правила',
+    accent: 'Цвет акцента',
     pinkAccent: 'Розовый акцент',
     purpleAccent: 'Фиолетовый акцент',
     mintAccent: 'Мятный акцент',
@@ -120,10 +122,6 @@ const theoryCopy = {
     planStepsPlaceholder: 'Пункты карточки — каждый с новой строки',
     tipTitlePlaceholder: 'Заголовок: Совет',
     tipBodyPlaceholder: 'Текст совета для этого урока',
-    cardAudio: 'Озвучивание карточек',
-    voiceModel: 'Голос: George · Модель: Multilingual v2',
-    voiceSettings: 'Дополнительные настройки голоса',
-    voiceSettingsHint: 'Меняйте эти значения только при выборе другого голоса или модели ElevenLabs. API key здесь не вводится.',
     templates: 'Готовые шаблоны',
     newWords: 'Новые слова',
     grammar: 'Грамматика',
@@ -136,6 +134,7 @@ const theoryCopy = {
     moveDown: 'Move down',
     deleteBlock: 'Delete block',
     blockTitle: 'Block title',
+    textStyle: 'Text style',
     paragraph: 'Paragraph',
     numbered: 'Numbered list',
     bulleted: 'Bulleted list',
@@ -147,17 +146,10 @@ const theoryCopy = {
     loading: 'Loading…',
     replacePronunciation: 'Replace pronunciation',
     addPronunciation: 'Add pronunciation',
-    saveTheoryFirst: 'Save the theory lesson first',
-    fillEnglishFirst: 'Fill in the English card text first',
-    voiceIdRequired: 'Enter an ElevenLabs Voice ID',
-    audioRegenerated: 'Audio regenerated',
-    audioGenerated: 'Audio generated',
-    audioGenerateError: 'Could not generate audio',
-    audioDeleted: 'Generated audio deleted',
+    audioPlayError: 'Could not play audio',
+    audioDeleted: 'Audio deleted',
     audioDeleteError: 'Could not delete audio',
     mp3Unavailable: 'MP3 is not available for download',
-    regenerate: 'Regenerate',
-    generateAudio: 'Generate audio',
     play: 'Listen',
     downloadMp3: 'Download MP3',
     deleteAudio: 'Delete audio',
@@ -172,6 +164,10 @@ const theoryCopy = {
     wordPlaceholder: 'Word: flower',
     translationPlaceholder: 'Translation: flower',
     transcriptionPlaceholder: 'Transcription: [ˈflaʊə]',
+    autoTranscription: 'Fill IPA automatically',
+    pronunciationVariant: 'Pronunciation variant',
+    ipaNotFound: 'Word not found in the dictionary. You can enter the transcription manually.',
+    ipaUnavailable: 'The local dictionary is unavailable. You can enter the transcription manually.',
     deleteWord: 'Delete word',
     addWord: 'Add word',
     tableTitle: 'Table title',
@@ -181,6 +177,7 @@ const theoryCopy = {
     imageUploadError: 'Could not upload image',
     imageUploaded: 'Image uploaded',
     imageTitle: 'Image title',
+    imageSize: 'Image size',
     small: 'Small',
     medium: 'Medium',
     imageCaption: 'Image caption',
@@ -194,6 +191,7 @@ const theoryCopy = {
     uploadAudio: 'Upload audio',
     audioAttached: 'Audio attached:',
     ruleTitle: 'Rule title',
+    accent: 'Accent color',
     pinkAccent: 'Pink accent',
     purpleAccent: 'Purple accent',
     mintAccent: 'Mint accent',
@@ -229,10 +227,6 @@ const theoryCopy = {
     planStepsPlaceholder: 'Card steps — one per line',
     tipTitlePlaceholder: 'Title: Tip',
     tipBodyPlaceholder: 'Tip text for this lesson',
-    cardAudio: 'Card audio',
-    voiceModel: 'Voice: George · Model: Multilingual v2',
-    voiceSettings: 'Additional voice settings',
-    voiceSettingsHint: 'Change these values only when using another ElevenLabs voice or model. Do not enter the API key here.',
     templates: 'Ready templates',
     newWords: 'New words',
     grammar: 'Grammar',
@@ -245,6 +239,7 @@ const theoryCopy = {
     moveDown: 'Нижче',
     deleteBlock: 'Видалити блок',
     blockTitle: 'Заголовок блока',
+    textStyle: 'Тип тексту',
     paragraph: 'Звичайний текст',
     numbered: 'Нумерований список',
     bulleted: 'Список',
@@ -256,17 +251,10 @@ const theoryCopy = {
     loading: 'Завантаження…',
     replacePronunciation: 'Замінити вимову',
     addPronunciation: 'Додати вимову',
-    saveTheoryFirst: 'Спочатку збережіть теоретичний урок',
-    fillEnglishFirst: 'Спочатку заповніть англійський текст картки',
-    voiceIdRequired: 'Вкажіть Voice ID ElevenLabs',
-    audioRegenerated: 'Аудіо перегенеровано',
-    audioGenerated: 'Аудіо згенеровано',
-    audioGenerateError: 'Не вдалося згенерувати аудіо',
-    audioDeleted: 'Згенероване аудіо видалено',
+    audioPlayError: 'Не вдалося відтворити аудіо',
+    audioDeleted: 'Аудіо видалено',
     audioDeleteError: 'Не вдалося видалити аудіо',
     mp3Unavailable: 'MP3 недоступний для завантаження',
-    regenerate: 'Перегенерувати',
-    generateAudio: 'Згенерувати аудіо',
     play: 'Прослухати',
     downloadMp3: 'Завантажити MP3',
     deleteAudio: 'Видалити аудіо',
@@ -281,6 +269,10 @@ const theoryCopy = {
     wordPlaceholder: 'Слово: flower',
     translationPlaceholder: 'Переклад: квітка',
     transcriptionPlaceholder: 'Транскрипція: [ˈflaʊə]',
+    autoTranscription: 'Автозаповнити IPA',
+    pronunciationVariant: 'Варіант вимови',
+    ipaNotFound: 'Слова немає у словнику. Транскрипцію можна ввести вручну.',
+    ipaUnavailable: 'Локальний словник недоступний. Транскрипцію можна ввести вручну.',
     deleteWord: 'Видалити слово',
     addWord: 'Додати слово',
     tableTitle: 'Назва таблиці',
@@ -290,6 +282,7 @@ const theoryCopy = {
     imageUploadError: 'Не вдалося завантажити зображення',
     imageUploaded: 'Зображення завантажено',
     imageTitle: 'Заголовок зображення',
+    imageSize: 'Розмір зображення',
     small: 'Невелике',
     medium: 'Середнє',
     imageCaption: 'Підпис під зображенням',
@@ -303,6 +296,7 @@ const theoryCopy = {
     uploadAudio: 'Завантажити аудіо',
     audioAttached: 'Аудіо прикріплено:',
     ruleTitle: 'Назва правила',
+    accent: 'Колір акценту',
     pinkAccent: 'Рожевий акцент',
     purpleAccent: 'Фіолетовий акцент',
     mintAccent: 'Мʼятний акцент',
@@ -338,10 +332,6 @@ const theoryCopy = {
     planStepsPlaceholder: 'Пункти картки — кожен з нового рядка',
     tipTitlePlaceholder: 'Заголовок: Порада',
     tipBodyPlaceholder: 'Текст поради для цього уроку',
-    cardAudio: 'Озвучування карток',
-    voiceModel: 'Голос: George · Модель: Multilingual v2',
-    voiceSettings: 'Додаткові налаштування голосу',
-    voiceSettingsHint: 'Змінюйте ці значення лише при виборі іншого голосу або моделі ElevenLabs. API key тут не вводиться.',
     templates: 'Готові шаблони',
     newWords: 'Нові слова',
     grammar: 'Граматика',
@@ -380,29 +370,62 @@ function BlockToolbar({ index, total, onMove, onDelete, lang }: { index: number;
   const copy = tc(lang);
   return (
     <div className="flex items-center gap-1">
-      <button type="button" className={tinyButton} disabled={index === 0} onClick={() => onMove(index - 1)} title={copy.moveUp}><ArrowUp className="h-4 w-4" /></button>
-      <button type="button" className={tinyButton} disabled={index === total - 1} onClick={() => onMove(index + 1)} title={copy.moveDown}><ArrowDown className="h-4 w-4" /></button>
-      <button type="button" className={`${tinyButton} hover:text-red-500`} onClick={onDelete} title={copy.deleteBlock}><Trash2 className="h-4 w-4" /></button>
+      <button type="button" className={`${tinyButton} wb-block-move wb-block-move--up`} disabled={index === 0} onClick={() => onMove(index - 1)} title={copy.moveUp}><ArrowUp className="h-4 w-4" /></button>
+      <button type="button" className={`${tinyButton} wb-block-move wb-block-move--down`} disabled={index === total - 1} onClick={() => onMove(index + 1)} title={copy.moveDown}><ArrowDown className="h-4 w-4" /></button>
+      <button type="button" className={`${tinyButton} wb-theory-danger wb-theory-trash wb-trash`} onClick={onDelete} title={copy.deleteBlock}><Trash2 className="h-4 w-4" /></button>
     </div>
   );
 }
 
 function TextEditor({ block, onChange, lang }: { block: TheoryTextBlock; onChange: (b: TheoryTextBlock) => void; lang: Lang }) {
   const copy = tc(lang);
+  const styles = [
+    { value: 'paragraph', label: copy.paragraph, icon: Type },
+    { value: 'numbered', label: copy.numbered, icon: ListOrdered },
+    { value: 'bulleted', label: copy.bulleted, icon: List },
+    { value: 'rule', label: copy.ruleStyle, icon: Lightbulb },
+  ] as const;
   return (
     <div className="grid gap-3">
-      <div className="grid gap-3 sm:grid-cols-[1fr_190px]">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_260px]">
         <input className={inputClass} value={block.title} onChange={e => onChange({ ...block, title: e.target.value })} placeholder={copy.blockTitle} />
-        <select className={inputClass} value={block.style} onChange={e => onChange({ ...block, style: e.target.value as TheoryTextBlock['style'] })}>
-          <option value="paragraph">{copy.paragraph}</option>
-          <option value="numbered">{copy.numbered}</option>
-          <option value="bulleted">{copy.bulleted}</option>
-          <option value="rule">{copy.ruleStyle}</option>
-        </select>
+        <Select value={block.style} onValueChange={style => onChange({ ...block, style: style as TheoryTextBlock['style'] })}>
+          <SelectTrigger className="wb-text-style-trigger h-auto rounded-full" aria-label={copy.textStyle}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="wb-studio wb-options wb-text-style-options" sideOffset={6} align="end">
+            {styles.map(style => {
+              const Icon = style.icon;
+              return <SelectItem key={style.value} value={style.value}>
+                <span className="wb-text-style-label"><Icon className="h-4 w-4" aria-hidden="true" />{style.label}</span>
+              </SelectItem>;
+            })}
+          </SelectContent>
+        </Select>
       </div>
       <textarea className={`${inputClass} min-h-32 resize-y leading-7`} value={block.body} onChange={e => onChange({ ...block, body: e.target.value })}
         placeholder={block.style === 'paragraph' || block.style === 'rule' ? copy.explanation : copy.listItems} />
     </div>
+  );
+}
+
+function VocabularyEmojiField({ value, onChange, lang }: { value: string; onChange: (emoji: string) => void; lang: Lang }) {
+  const [open, setOpen] = useState(false);
+  const copy = tc(lang);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" className="wb-vocabulary-emoji" aria-label={copy.emoji}>
+          <span className="wb-emoji-preview" aria-hidden="true">{value || '⭐'}</span>
+          <ChevronDown className="h-3 w-3" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="wb-studio wb-vocabulary-emoji-popover" align="start" sideOffset={8} collisionPadding={12} aria-label={copy.emoji}>
+        <Suspense fallback={<p className="wb-help" role="status">{copy.loading}</p>}>
+          <WorkbookEmojiPicker lang={lang} onSelect={emoji => { onChange(emoji); setOpen(false); }} />
+        </Suspense>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -420,7 +443,7 @@ function VocabularyAudioUpload({ audio, onUploaded, lang }: { audio?: string; on
   };
 
   return (
-    <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-purple-100 bg-white px-3 py-2 text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 dark:border-purple-700 dark:bg-[#241331] dark:text-purple-200">
+    <label className="wb-theory-primary inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border border-purple-100 bg-white px-3 py-2 text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 dark:border-purple-700 dark:bg-[#241331] dark:text-purple-200">
       {uploading ? <Sparkles className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
       {uploading ? copy.loading : audio ? copy.replacePronunciation : copy.addPronunciation}
       <input type="file" accept="audio/*" className="hidden" onChange={e => upload(e.target.files?.[0])} />
@@ -443,15 +466,15 @@ function VocabularyImageUpload({ image, onUploaded, onRemoved, lang }: { image?:
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-purple-100 bg-white px-3 py-2 text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 dark:border-purple-700 dark:bg-[#241331] dark:text-purple-200">
+      <label className={imageUploadButton}>
         {uploading ? <Sparkles className="h-4 w-4 animate-spin" /> : <Image className="h-4 w-4" />}
         {uploading ? copy.loading : image ? copy.replaceWordImage : copy.addWordImage}
         <input type="file" accept="image/*" className="hidden" onChange={e => upload(e.target.files?.[0])} />
       </label>
       {image && (
         <>
-          <span className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-500 dark:bg-emerald-500/10 dark:text-emerald-100">{copy.wordImageReady}</span>
-          <button type="button" onClick={onRemoved} className="rounded-xl border border-red-100 bg-white px-3 py-2 text-xs font-black text-red-400 hover:bg-red-50 dark:border-red-900 dark:bg-[#241331]">
+          <span className="inline-flex min-h-[34px] items-center rounded-full bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-500 dark:bg-emerald-500/10 dark:text-emerald-100">{copy.wordImageReady}</span>
+          <button type="button" onClick={onRemoved} className="wb-theory-remove-photo rounded-full border border-red-100 bg-white px-3 py-2 text-xs font-black text-red-400 hover:bg-red-50 dark:border-red-900 dark:bg-[#241331]">
             {copy.removeWordImage}
           </button>
         </>
@@ -460,18 +483,16 @@ function VocabularyImageUpload({ image, onUploaded, onRemoved, lang }: { image?:
   );
 }
 
-function GeneratedAudioControls({ lessonId, cardId, text, audioUrl, voiceId, modelId, onChanged, lang }: {
+function AttachedAudioControls({ lessonId, cardId, text, audioUrl, onChanged, lang }: {
   lessonId?: string;
   cardId: string;
   text: string;
   audioUrl?: string;
-  voiceId: string;
-  modelId: string;
   onChanged: (audioUrl?: string) => void;
   lang: Lang;
 }) {
   const copy = tc(lang);
-  const [busy, setBusy] = useState<'generate' | 'delete' | 'download' | null>(null);
+  const [busy, setBusy] = useState<'delete' | 'download' | null>(null);
   const [playUrl, setPlayUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -483,28 +504,6 @@ function GeneratedAudioControls({ lessonId, cardId, text, audioUrl, voiceId, mod
     signedLessonAudioUrl(audioUrl).then(url => { if (alive) setPlayUrl(url); });
     return () => { alive = false; };
   }, [audioUrl]);
-
-  const generate = async () => {
-    if (!lessonId) return toast.error(copy.saveTheoryFirst);
-    if (!text.trim()) return toast.error(copy.fillEnglishFirst);
-    if (!voiceId.trim()) return toast.error(copy.voiceIdRequired);
-    setBusy('generate');
-    try {
-      const result = await generateCardAudio({
-        card_id: cardId,
-        lesson_id: lessonId,
-        text: text.trim(),
-        voice_id: voiceId.trim(),
-        model_id: modelId.trim() || DEFAULT_ELEVENLABS_MODEL_ID,
-      });
-      onChanged(result.audio_url);
-      toast.success(audioUrl ? copy.audioRegenerated : copy.audioGenerated);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : copy.audioGenerateError);
-    } finally {
-      setBusy(null);
-    }
-  };
 
   const remove = async () => {
     if (!lessonId) return;
@@ -542,58 +541,121 @@ function GeneratedAudioControls({ lessonId, cardId, text, audioUrl, voiceId, mod
     }
   };
 
-  const buttonClass = 'inline-flex items-center gap-1.5 rounded-xl border border-purple-100 bg-white px-3 py-2 text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 disabled:cursor-not-allowed disabled:opacity-45 dark:border-purple-700 dark:bg-[#241331] dark:text-purple-200';
+  if (!audioUrl) return null;
+
+  const buttonClass = 'inline-flex items-center gap-1.5 rounded-full border border-purple-100 bg-white px-3 py-2 text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 disabled:cursor-not-allowed disabled:opacity-45 dark:border-purple-700 dark:bg-[#241331] dark:text-purple-200';
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-purple-100 bg-white/70 p-2 dark:border-purple-700 dark:bg-white/5">
-      <button type="button" onClick={generate} disabled={busy !== null || !lessonId || !text.trim()} className={buttonClass}>
-        {busy === 'generate' ? <Loader2 className="h-4 w-4 animate-spin" /> : audioUrl ? <RefreshCw className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
-        {audioUrl ? copy.regenerate : copy.generateAudio}
-      </button>
       {audioUrl && <>
-        <button type="button" onClick={() => playUrl ? new Audio(playUrl).play().catch(() => toast.error(copy.audioGenerateError)) : toast.error(copy.loading)} disabled={busy !== null} className={buttonClass}><Play className="h-4 w-4" />{copy.play}</button>
-        <button type="button" onClick={download} disabled={busy !== null || !playUrl} className={buttonClass}>{busy === 'download' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{copy.downloadMp3}</button>
-        <button type="button" onClick={remove} disabled={busy !== null} className={`${buttonClass} text-red-400 hover:border-red-200 hover:bg-red-50 hover:text-red-500`}>{busy === 'delete' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}{copy.deleteAudio}</button>
+        <button type="button" onClick={() => playUrl ? new Audio(playUrl).play().catch(() => toast.error(copy.audioPlayError)) : toast.error(copy.loading)} disabled={busy !== null} className={`${buttonClass} wb-audio-action wb-audio-action--play`}><Play className="h-4 w-4" />{copy.play}</button>
+        <button type="button" onClick={download} disabled={busy !== null || !playUrl} className={`${buttonClass} wb-audio-action wb-audio-action--download`}>{busy === 'download' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{copy.downloadMp3}</button>
+        <button type="button" onClick={remove} disabled={busy !== null} className={`${buttonClass} text-red-400 hover:border-red-200 hover:bg-red-50 hover:text-red-500 wb-trash wb-trash--audio`}>{busy === 'delete' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}{copy.deleteAudio}</button>
       </>}
       {!lessonId && <span className="text-xs font-bold text-amber-500">{copy.saveLessonFirst}</span>}
     </div>
   );
 }
 
-function VocabularyEditor({ block, onChange, lessonId, voiceId, modelId, lang }: { block: TheoryVocabularyBlock; onChange: (b: TheoryVocabularyBlock) => void; lessonId?: string; voiceId: string; modelId: string; lang: Lang }) {
+function VocabularyEditor({ block, onChange, lessonId, lang }: { block: TheoryVocabularyBlock; onChange: (b: TheoryVocabularyBlock) => void; lessonId?: string; lang: Lang }) {
   const copy = tc(lang);
-  const updateItem = (index: number, patch: Partial<TheoryVocabularyBlock['items'][number]>) =>
-    onChange({ ...block, items: block.items.map((item, i) => i === index ? { ...item, ...patch } : item) });
+  const latestBlock = useRef(block);
+  latestBlock.current = block;
+  const manualEditVersions = useRef<Record<string, number>>({});
+  const [pronunciationChoices, setPronunciationChoices] = useState<Record<string, string[]>>({});
+  const [lookupStates, setLookupStates] = useState<Record<string, 'loading' | 'not-found' | 'unavailable' | undefined>>({});
+  const updateItem = (itemId: string, patch: Partial<TheoryVocabularyBlock['items'][number]>) => {
+    const current = latestBlock.current;
+    const next = { ...current, items: current.items.map(item => item.id === itemId ? { ...item, ...patch } : item) };
+    latestBlock.current = next;
+    onChange(next);
+  };
+  const lookupWord = async (itemId: string, word: string, force = false) => {
+    const lookupWordKey = normalizeIpaWord(word);
+    if (!lookupWordKey) return;
+    const editVersionAtStart = manualEditVersions.current[itemId] || 0;
+    setLookupStates(current => ({ ...current, [itemId]: 'loading' }));
+    try {
+      const pronunciations = await lookupAmericanPronunciations(lookupWordKey);
+      const item = latestBlock.current.items.find(candidate => candidate.id === itemId);
+      if (!item || normalizeIpaWord(item.word) !== lookupWordKey) return;
+      setPronunciationChoices(current => ({ ...current, [itemId]: pronunciations }));
+
+      if (pronunciations.length === 0) {
+        setLookupStates(current => ({ ...current, [itemId]: 'not-found' }));
+        if (item.transcriptionSource === 'auto') {
+          updateItem(itemId, { transcription: '', transcriptionSource: 'auto', transcriptionWord: lookupWordKey });
+        }
+        return;
+      }
+
+      setLookupStates(current => ({ ...current, [itemId]: undefined }));
+      if (force && (manualEditVersions.current[itemId] || 0) !== editVersionAtStart) return;
+      const hasManualTranscription = item.transcriptionSource === 'manual'
+        || (!item.transcriptionSource && Boolean(item.transcription.trim()));
+      if (hasManualTranscription && !force) return;
+
+      const selected = item.transcriptionSource === 'auto'
+        && item.transcriptionWord === lookupWordKey
+        && pronunciations.includes(item.transcription)
+        ? item.transcription
+        : pronunciations[0];
+      updateItem(itemId, { transcription: selected, transcriptionSource: 'auto', transcriptionWord: lookupWordKey });
+    } catch {
+      const item = latestBlock.current.items.find(candidate => candidate.id === itemId);
+      if (!item || normalizeIpaWord(item.word) !== lookupWordKey) return;
+      setPronunciationChoices(current => ({ ...current, [itemId]: [] }));
+      setLookupStates(current => ({ ...current, [itemId]: 'unavailable' }));
+      if (item.transcriptionSource === 'auto' && item.transcriptionWord !== lookupWordKey) {
+        updateItem(itemId, { transcription: '', transcriptionSource: 'auto', transcriptionWord: lookupWordKey });
+      }
+    }
+  };
   return (
     <div className="space-y-3">
       <input className={inputClass} value={block.title} onChange={e => onChange({ ...block, title: e.target.value })} placeholder={copy.vocabTitlePlaceholder} />
-      {block.items.map((item, index) => (
+      {block.items.map(item => (
         <div key={item.id} className="rounded-2xl border border-purple-100 bg-purple-50/35 p-3 dark:border-purple-700 dark:bg-white/5">
           <div className="grid gap-2 sm:grid-cols-[74px_1fr_1fr]">
-            <input className={`${inputClass} text-center text-2xl`} value={item.emoji} onChange={e => updateItem(index, { emoji: e.target.value })} maxLength={8} aria-label={copy.emoji} />
-            <input className={inputClass} value={item.word} onChange={e => updateItem(index, { word: e.target.value })} placeholder={copy.wordPlaceholder} />
-            <input className={inputClass} value={item.translation} onChange={e => updateItem(index, { translation: e.target.value })} placeholder={copy.translationPlaceholder} />
-            <div className="sm:col-start-2">
-              <input className={inputClass} value={item.transcription} onChange={e => updateItem(index, { transcription: e.target.value })} placeholder={copy.transcriptionPlaceholder} />
+            <VocabularyEmojiField value={item.emoji} onChange={emoji => updateItem(item.id, { emoji })} lang={lang} />
+            <input className={inputClass} value={item.word} onFocus={() => { void loadAmericanIpaDictionary().catch(() => {}); }} onBlur={() => { void lookupWord(item.id, item.word); }} onChange={e => { updateItem(item.id, { word: e.target.value }); setPronunciationChoices(current => ({ ...current, [item.id]: [] })); setLookupStates(current => ({ ...current, [item.id]: undefined })); }} placeholder={copy.wordPlaceholder} />
+            <input className={inputClass} value={item.translation} onChange={e => updateItem(item.id, { translation: e.target.value, translationSource: 'manual', translationWord: undefined, translationLanguage: undefined })} placeholder={copy.translationPlaceholder} />
+            <div className="space-y-1.5 sm:col-start-2">
+              <div className="flex gap-2">
+                <input className={inputClass} value={item.transcription} onChange={e => { manualEditVersions.current[item.id] = (manualEditVersions.current[item.id] || 0) + 1; updateItem(item.id, { transcription: e.target.value, transcriptionSource: 'manual', transcriptionWord: normalizeIpaWord(item.word) }); setLookupStates(current => ({ ...current, [item.id]: undefined })); }} placeholder={copy.transcriptionPlaceholder} aria-label={copy.transcriptionPlaceholder} />
+                <button type="button" className={`${tinyButton} wb-theory-refresh`} aria-label={copy.autoTranscription} title={copy.autoTranscription} disabled={!item.word.trim()} onClick={() => { void lookupWord(item.id, item.word, true); }}>
+                  {lookupStates[item.id] === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                </button>
+              </div>
+              {(pronunciationChoices[item.id]?.length || 0) > 1 && <Select value={pronunciationChoices[item.id].includes(item.transcription) ? item.transcription : ''} onValueChange={transcription => updateItem(item.id, { transcription, transcriptionSource: 'auto', transcriptionWord: normalizeIpaWord(item.word) })}>
+                <SelectTrigger className="wb-ipa-select-trigger" aria-label={copy.pronunciationVariant}>
+                  <SelectValue placeholder={copy.pronunciationVariant} />
+                </SelectTrigger>
+                <SelectContent className="wb-studio wb-options wb-ipa-options" sideOffset={6} align="start">
+                  <SelectGroup>
+                    <SelectLabel className="wb-ipa-options-label">{copy.pronunciationVariant}</SelectLabel>
+                    {pronunciationChoices[item.id].map((pronunciation, choiceIndex) => <SelectItem key={`${pronunciation}-${choiceIndex}`} value={pronunciation}>{pronunciation}</SelectItem>)}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>}
+              {lookupStates[item.id] === 'not-found' && <p className="text-xs font-bold text-purple-400">{copy.ipaNotFound}</p>}
+              {lookupStates[item.id] === 'unavailable' && <p className="text-xs font-bold text-amber-500">{copy.ipaUnavailable}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <VocabularyAudioUpload audio={item.audio} lang={lang} onUploaded={audio => updateItem(index, { audio })} />
-              <button type="button" className="rounded-xl border border-red-100 bg-white px-3 py-2 text-xs font-black text-red-400 hover:bg-red-50 dark:border-red-900 dark:bg-[#241331]"
-                onClick={() => onChange({ ...block, items: block.items.filter((_, i) => i !== index) })}>{copy.deleteWord}</button>
+              <VocabularyAudioUpload audio={item.audio} lang={lang} onUploaded={audio => updateItem(item.id, { audio })} />
+              <button type="button" className={removeItemButton}
+                onClick={() => onChange({ ...latestBlock.current, items: latestBlock.current.items.filter(candidate => candidate.id !== item.id) })}>{copy.deleteWord}</button>
             </div>
             <div className="sm:col-span-3">
-              <VocabularyImageUpload image={item.image} lang={lang} onUploaded={image => updateItem(index, { image })} onRemoved={() => updateItem(index, { image: '' })} />
+              <VocabularyImageUpload image={item.image} lang={lang} onUploaded={image => updateItem(item.id, { image })} onRemoved={() => updateItem(item.id, { image: '' })} />
             </div>
-            <div className="sm:col-span-3">
-              <GeneratedAudioControls lessonId={lessonId} cardId={item.id} text={item.word} audioUrl={item.audio_url} voiceId={voiceId} modelId={modelId} lang={lang} onChanged={audio_url => updateItem(index, { audio_url, audio_voice_id: audio_url ? voiceId : undefined, audio_model_id: audio_url ? modelId : undefined })} />
-            </div>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {emojiChoices.map(emoji => <button type="button" key={emoji} onClick={() => updateItem(index, { emoji })} className="h-8 w-8 rounded-xl bg-white text-lg shadow-sm transition hover:-translate-y-0.5 hover:bg-pink-50 dark:bg-[#321b45]">{emoji}</button>)}
+            {item.audio_url && <div className="sm:col-span-3">
+              <AttachedAudioControls lessonId={lessonId} cardId={item.id} text={item.word} audioUrl={item.audio_url} lang={lang} onChanged={audio_url => updateItem(item.id, { audio_url, audio_voice_id: undefined, audio_model_id: undefined })} />
+            </div>}
           </div>
         </div>
       ))}
       <button type="button" onClick={() => onChange({ ...block, items: [...block.items, { id: theoryId(), emoji: '⭐', word: '', transcription: '', translation: '' }] })}
-        className="inline-flex items-center gap-2 rounded-2xl bg-purple-100 px-4 py-2 text-sm font-black text-purple-700 hover:bg-purple-200 dark:bg-purple-900 dark:text-purple-100"><Plus className="h-4 w-4" />{copy.addWord}</button>
+        className={addItemButton}><Plus className="h-4 w-4" />{copy.addWord}</button>
     </div>
   );
 }
@@ -613,7 +675,7 @@ function ExampleImageUpload({ image, onUploaded, onRemoved, lang }: { image?: st
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-purple-100 bg-white px-3 py-2 text-xs font-black text-purple-500 transition hover:border-pink-200 hover:bg-pink-50 hover:text-pink-500 dark:border-purple-700 dark:bg-[#241331] dark:text-purple-200">
+      <label className={imageUploadButton}>
         {uploading ? <Sparkles className="h-4 w-4 animate-spin" /> : <Image className="h-4 w-4" />}
         {uploading ? copy.loading : image ? copy.replaceExampleImage : copy.addExampleImage}
         <input type="file" accept="image/*" className="hidden" onChange={e => upload(e.target.files?.[0])} />
@@ -648,9 +710,9 @@ function GrammarEditor({ block, onChange, lang }: { block: TheoryGrammarBlock; o
         </table>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => onChange({ ...block, rows: [...block.rows, block.columns.map(() => '')] })} className="rounded-2xl bg-purple-100 px-4 py-2 text-sm font-black text-purple-700">+ {copy.row}</button>
-        <button type="button" onClick={() => onChange({ ...block, columns: [...block.columns, copy.column], rows: block.rows.map(row => [...row, '']) })} className="rounded-2xl bg-pink-100 px-4 py-2 text-sm font-black text-pink-600">+ {copy.column}</button>
-        {block.rows.length > 1 && <button type="button" onClick={() => onChange({ ...block, rows: block.rows.slice(0, -1) })} className="rounded-2xl bg-red-50 px-4 py-2 text-sm font-black text-red-400">{copy.removeRow}</button>}
+        <button type="button" onClick={() => onChange({ ...block, rows: [...block.rows, block.columns.map(() => '')] })} className={addItemButton}><Plus className="h-4 w-4" />{copy.row}</button>
+        <button type="button" onClick={() => onChange({ ...block, columns: [...block.columns, copy.column], rows: block.rows.map(row => [...row, '']) })} className={addItemButton}><Plus className="h-4 w-4" />{copy.column}</button>
+        {block.rows.length > 1 && <button type="button" onClick={() => onChange({ ...block, rows: block.rows.slice(0, -1) })} className={removeItemButton}>{copy.removeRow}</button>}
       </div>
     </div>
   );
@@ -672,21 +734,35 @@ function ImageEditor({ block, onChange, lang }: { block: TheoryImageBlock; onCha
     <div className="grid gap-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <input className={inputClass} value={block.title} onChange={e => onChange({ ...block, title: e.target.value })} placeholder={copy.imageTitle} />
-        <select className={inputClass} value={block.size} onChange={e => onChange({ ...block, size: e.target.value as TheoryImageBlock['size'] })}><option value="small">{copy.small}</option><option value="medium">{copy.medium}</option></select>
+        <Select value={block.size} onValueChange={size => onChange({ ...block, size: size as TheoryImageBlock['size'] })}>
+          <SelectTrigger className="wb-image-size-trigger h-auto rounded-full" aria-label={copy.imageSize}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="wb-studio wb-options wb-image-size-options" sideOffset={6} align="end">
+            {(['small', 'medium'] as const).map(size => (
+              <SelectItem key={size} value={size}>
+                <span className="wb-image-size-label">
+                  <span className="wb-image-size-preview" data-size={size} aria-hidden="true"><Image /></span>
+                  {copy[size]}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <input className={inputClass} value={block.caption} onChange={e => onChange({ ...block, caption: e.target.value })} placeholder={copy.imageCaption} />
-      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-purple-200 bg-purple-50/60 px-4 py-4 font-body text-sm font-black text-purple-600 transition hover:border-pink-300 hover:bg-pink-50 dark:border-purple-700 dark:bg-white/5">
-        {uploading ? <Sparkles className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}{uploading ? copy.loading : block.image ? copy.replaceImage : copy.uploadImage}
-        <input type="file" accept="image/*" className="hidden" onChange={e => upload(e.target.files?.[0])} />
+      <label className="wb-media-upload flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-4 font-body text-sm font-black" data-uploading={uploading} aria-busy={uploading}>
+        {uploading ? <Sparkles className="h-5 w-5 animate-spin" /> : <Upload className="wb-media-upload-icon h-5 w-5" aria-hidden="true" />}{uploading ? copy.loading : block.image ? copy.replaceImage : copy.uploadImage}
+        <input type="file" accept="image/*" disabled={uploading} className="sr-only" onChange={e => upload(e.target.files?.[0])} />
       </label>
     </div>
   );
 }
 
-function AudioEditor({ block, onChange, lessonId, voiceId, modelId, lang }: { block: TheoryAudioBlock; onChange: (b: TheoryAudioBlock) => void; lessonId?: string; voiceId: string; modelId: string; lang: Lang }) {
+function AudioEditor({ block, onChange, lessonId, lang }: { block: TheoryAudioBlock; onChange: (b: TheoryAudioBlock) => void; lessonId?: string; lang: Lang }) {
   const copy = tc(lang);
   const [uploading, setUploading] = useState(false);
-  const [busy, setBusy] = useState<'generate' | 'delete' | null>(null);
+  const [busy, setBusy] = useState<'delete' | null>(null);
   const generatedAudioUrl = block.audio_url || (/^(https?:|data:|blob:)/.test(block.audio || '') ? '' : block.audio);
   const upload = async (file?: File) => {
     if (!file) return;
@@ -696,27 +772,6 @@ function AudioEditor({ block, onChange, lessonId, voiceId, modelId, lang }: { bl
     if (!path) return toast.error(copy.audioUploadError);
     onChange({ ...block, audio: path });
     toast.success(copy.audioUploaded);
-  };
-  const generate = async () => {
-    if (!lessonId) return toast.error(copy.saveTheoryFirst);
-    const text = `${block.title}\n${block.description}`.trim();
-    if (!text) return toast.error(copy.fillEnglishFirst);
-    setBusy('generate');
-    try {
-      const result = await generateLessonAudioBlock({
-        lesson_id: lessonId,
-        block_id: block.id,
-        text,
-        voice_id: voiceId.trim() || DEFAULT_ELEVENLABS_VOICE_ID,
-        model_id: modelId.trim() || DEFAULT_ELEVENLABS_MODEL_ID,
-      });
-      onChange({ ...block, audio: result.audio_url || '', audio_url: result.audio_url, audio_voice_id: voiceId, audio_model_id: modelId });
-      toast.success(block.audio_url ? copy.audioRegenerated : copy.audioGenerated);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : copy.audioGenerateError);
-    } finally {
-      setBusy(null);
-    }
   };
   const removeGenerated = async () => {
     if (!lessonId) return;
@@ -735,19 +790,15 @@ function AudioEditor({ block, onChange, lessonId, voiceId, modelId, lang }: { bl
     <div className="grid gap-3">
       <input className={inputClass} value={block.title} onChange={e => onChange({ ...block, title: e.target.value })} placeholder={copy.audioTitle} />
       <textarea className={`${inputClass} min-h-24 resize-y`} value={block.description} onChange={e => onChange({ ...block, description: e.target.value })} placeholder={copy.audioInstruction} />
-      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-pink-200 bg-gradient-to-r from-pink-50 to-purple-50 px-4 py-4 font-body text-sm font-black text-purple-600 transition hover:border-purple-300 dark:border-purple-700 dark:from-pink-500/10 dark:to-purple-500/10 dark:text-purple-100">
-        {uploading ? <Sparkles className="h-5 w-5 animate-spin" /> : <Headphones className="h-5 w-5 text-pink-400" />}
+      <label className="wb-media-upload flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-4 font-body text-sm font-black" data-uploading={uploading} aria-busy={uploading}>
+        {uploading ? <Sparkles className="h-5 w-5 animate-spin" /> : <Headphones className="wb-media-upload-icon h-5 w-5" aria-hidden="true" />}
         {uploading ? copy.loading : block.audio ? copy.replaceAudio : copy.uploadAudio}
-        <input type="file" accept="audio/*" className="hidden" onChange={e => upload(e.target.files?.[0])} />
+        <input type="file" accept="audio/*" disabled={uploading} className="sr-only" onChange={e => upload(e.target.files?.[0])} />
       </label>
       {block.audio && <div className="truncate rounded-2xl bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-200">{copy.audioAttached} {block.audio}</div>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={generate} disabled={!!busy} className="inline-flex items-center gap-2 rounded-xl bg-pink-100 px-3 py-2 text-xs font-black text-pink-600 transition hover:bg-pink-200 disabled:opacity-60">
-          {busy === 'generate' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-          {generatedAudioUrl ? copy.regenerate : copy.generateAudio}
-        </button>
         {generatedAudioUrl && (
-          <button type="button" onClick={removeGenerated} disabled={!!busy} className="rounded-xl border border-red-100 bg-white px-3 py-2 text-xs font-black text-red-400 hover:bg-red-50 disabled:opacity-60">
+          <button type="button" onClick={removeGenerated} disabled={!!busy} className="rounded-full border border-red-100 bg-white px-3 py-2 text-xs font-black text-red-400 hover:bg-red-50 disabled:opacity-60">
             {copy.deleteAudio}
           </button>
         )}
@@ -758,15 +809,30 @@ function AudioEditor({ block, onChange, lessonId, voiceId, modelId, lang }: { bl
 
 function RuleEditor({ block, onChange, lang }: { block: TheoryRuleBlock; onChange: (b: TheoryRuleBlock) => void; lang: Lang }) {
   const copy = tc(lang);
+  const accents = [
+    { value: 'pink', label: copy.pinkAccent },
+    { value: 'purple', label: copy.purpleAccent },
+    { value: 'mint', label: copy.mintAccent },
+  ] as const;
   return (
     <div className="grid gap-3">
-      <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_240px]">
         <input className={inputClass} value={block.title} onChange={e => onChange({ ...block, title: e.target.value })} placeholder={copy.ruleTitle} />
-        <select className={inputClass} value={block.accent} onChange={e => onChange({ ...block, accent: e.target.value as TheoryRuleBlock['accent'] })}>
-          <option value="pink">{copy.pinkAccent}</option>
-          <option value="purple">{copy.purpleAccent}</option>
-          <option value="mint">{copy.mintAccent}</option>
-        </select>
+        <Select value={block.accent} onValueChange={accent => onChange({ ...block, accent: accent as TheoryRuleBlock['accent'] })}>
+          <SelectTrigger className="wb-rule-accent-trigger h-auto rounded-full" aria-label={copy.accent}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="wb-studio wb-options wb-rule-accent-options" sideOffset={6} align="end">
+            {accents.map(accent => (
+              <SelectItem key={accent.value} value={accent.value}>
+                <span className="wb-rule-accent-label">
+                  <span className="wb-rule-accent-swatch" data-accent={accent.value} aria-hidden="true" />
+                  {accent.label}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <textarea className={`${inputClass} min-h-28 resize-y leading-7`} value={block.body} onChange={e => onChange({ ...block, body: e.target.value })} placeholder={copy.ruleBody} />
       <input className={inputClass} value={block.formula} onChange={e => onChange({ ...block, formula: e.target.value })} placeholder={copy.formula} />
@@ -774,7 +840,7 @@ function RuleEditor({ block, onChange, lang }: { block: TheoryRuleBlock; onChang
   );
 }
 
-function ExamplesEditor({ block, onChange, lessonId, voiceId, modelId, lang }: { block: TheoryExamplesBlock; onChange: (b: TheoryExamplesBlock) => void; lessonId?: string; voiceId: string; modelId: string; lang: Lang }) {
+function ExamplesEditor({ block, onChange, lessonId, lang }: { block: TheoryExamplesBlock; onChange: (b: TheoryExamplesBlock) => void; lessonId?: string; lang: Lang }) {
   const copy = tc(lang);
   const updateItem = (index: number, patch: Partial<TheoryExamplesBlock['items'][number]>) =>
     onChange({ ...block, items: block.items.map((item, i) => i === index ? { ...item, ...patch } : item) });
@@ -791,14 +857,14 @@ function ExamplesEditor({ block, onChange, lessonId, voiceId, modelId, lang }: {
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
             <VocabularyAudioUpload audio={item.audio} lang={lang} onUploaded={audio => updateItem(index, { audio })} />
-            <button type="button" className="w-fit rounded-xl bg-red-50 px-3 py-2 text-xs font-black text-red-400 hover:bg-red-100 dark:bg-red-950/30" onClick={() => onChange({ ...block, items: block.items.filter((_, i) => i !== index) })}>{copy.deleteExample}</button>
+            <button type="button" className={removeItemButton} onClick={() => onChange({ ...block, items: block.items.filter((_, i) => i !== index) })}>{copy.deleteExample}</button>
           </div>
-          <div className="sm:col-span-2">
-            <GeneratedAudioControls lessonId={lessonId} cardId={item.id} text={item.sentence} audioUrl={item.audio_url} voiceId={voiceId} modelId={modelId} lang={lang} onChanged={audio_url => updateItem(index, { audio_url, audio_voice_id: audio_url ? voiceId : undefined, audio_model_id: audio_url ? modelId : undefined })} />
-          </div>
+          {item.audio_url && <div className="sm:col-span-2">
+            <AttachedAudioControls lessonId={lessonId} cardId={item.id} text={item.sentence} audioUrl={item.audio_url} lang={lang} onChanged={audio_url => updateItem(index, { audio_url, audio_voice_id: undefined, audio_model_id: undefined })} />
+          </div>}
         </div>
       ))}
-      <button type="button" onClick={() => onChange({ ...block, items: [...block.items, { id: theoryId(), sentence: '', translation: '', note: '', image: '' }] })} className="inline-flex items-center gap-2 rounded-2xl bg-purple-100 px-4 py-2 text-sm font-black text-purple-700 hover:bg-purple-200 dark:bg-purple-900 dark:text-purple-100"><Plus className="h-4 w-4" />{copy.addExample}</button>
+      <button type="button" onClick={() => onChange({ ...block, items: [...block.items, { id: theoryId(), sentence: '', translation: '', note: '', image: '' }] })} className={addItemButton}><Plus className="h-4 w-4" />{copy.addExample}</button>
     </div>
   );
 }
@@ -813,8 +879,6 @@ export default function TheoryLessonEditor({ lessonTitle, task, onCreate, onSave
   const copy = tc(lang);
   const [content, setContent] = useState<TheoryContent>(() => ({ ...emptyTheoryContent(lessonTitle), ...(task?.payload_json || {}) }));
   const [saving, setSaving] = useState(false);
-  const [voiceId, setVoiceId] = useState(() => readFunctionalLocalStorage(ELEVENLABS_VOICE_STORAGE_KEY, DEFAULT_ELEVENLABS_VOICE_ID));
-  const [modelId, setModelId] = useState(() => readFunctionalLocalStorage(ELEVENLABS_MODEL_STORAGE_KEY, DEFAULT_ELEVENLABS_MODEL_ID));
   useEffect(() => setContent({ ...emptyTheoryContent(lessonTitle), ...(task?.payload_json || {}) }), [task?.id, lessonTitle]);
   const setBlock = (index: number, block: TheoryBlock) => setContent(current => ({ ...current, blocks: current.blocks.map((item, i) => i === index ? block : item) }));
   const moveBlock = (from: number, to: number) => setContent(current => { const blocks = [...current.blocks]; const [item] = blocks.splice(from, 1); blocks.splice(to, 0, item); return { ...current, blocks }; });
@@ -855,6 +919,7 @@ export default function TheoryLessonEditor({ lessonTitle, task, onCreate, onSave
           'Прочитай примеры вслух.\nПридумай своё предложение.': 'Read the examples aloud.\nMake your own sentence.',
           'Знакомимся с новыми буквами и цифрами.': 'Meet new letters and numbers.',
           'Сегодня изучаем': 'Today we learn',
+          'Буквы и цифры': 'Letters and numbers',
           'буква A': 'letter A',
           'один': 'one',
           'Послушай произношение': 'Listen to the pronunciation',
@@ -886,6 +951,7 @@ export default function TheoryLessonEditor({ lessonTitle, task, onCreate, onSave
           'Прочитай примеры вслух.\nПридумай своё предложение.': 'Прочитай приклади вголос.\nПридумай своє речення.',
           'Знакомимся с новыми буквами и цифрами.': 'Знайомимося з новими літерами й цифрами.',
           'Сегодня изучаем': 'Сьогодні вивчаємо',
+          'Буквы и цифры': 'Літери й цифри',
           'буква A': 'літера A',
           'один': 'один',
           'Послушай произношение': 'Послухай вимову',
@@ -940,7 +1006,7 @@ export default function TheoryLessonEditor({ lessonTitle, task, onCreate, onSave
     <section className="space-y-4 rounded-3xl border border-purple-100 bg-white p-4 shadow-sm dark:border-purple-700 dark:bg-[#1f122d]">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-100 to-purple-100 text-purple-600"><BookOpen className="h-5 w-5" /></span><div><div className="font-display text-lg font-black text-purple-800 dark:text-purple-100">{copy.builderTitle}</div><p className="text-xs font-bold text-purple-400">{copy.builderSubtitle}</p></div></div>
-        <button type="button" onClick={save} disabled={saving} className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-pink-400 to-purple-500 px-4 py-2.5 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 disabled:opacity-50"><Save className="h-4 w-4" />{saving ? copy.saving : copy.saveTheory}</button>
+        <button type="button" onClick={save} disabled={saving} className="wb-theory-primary inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-pink-400 to-purple-500 px-4 py-2.5 text-sm font-black text-white shadow-lg transition disabled:opacity-50">{saving ? copy.saving : copy.saveTheory}</button>
       </header>
       <div className="grid gap-3 sm:grid-cols-3">
         <input className={inputClass} value={content.eyebrow} onChange={e => setContent({ ...content, eyebrow: e.target.value })} placeholder={copy.eyebrowPlaceholder} />
@@ -978,36 +1044,17 @@ export default function TheoryLessonEditor({ lessonTitle, task, onCreate, onSave
           />
         </div>
       </div>
-      <div className="rounded-3xl border border-purple-100 bg-gradient-to-r from-purple-50/80 via-white to-pink-50/80 p-3 dark:border-purple-700 dark:from-purple-500/10 dark:via-white/5 dark:to-pink-500/10">
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-pink-500 shadow-sm dark:bg-white/10"><Volume2 className="h-5 w-5" /></span>
-          <div className="min-w-0 flex-1">
-            <div className="font-display text-sm font-black text-purple-700 dark:text-purple-100">{copy.cardAudio}</div>
-            <p className="mt-1 text-xs font-bold text-purple-400">{copy.voiceModel}</p>
-            <details className="mt-2">
-              <summary className="w-fit cursor-pointer text-xs font-black text-purple-500 transition hover:text-pink-500">{copy.voiceSettings}</summary>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                <label className="space-y-1"><span className="text-xs font-black text-purple-400">Voice ID</span><input className={inputClass} value={voiceId} onChange={e => { setVoiceId(e.target.value); persistFunctionalLocalStorage(ELEVENLABS_VOICE_STORAGE_KEY, e.target.value); }} placeholder="Voice ID" /></label>
-                <label className="space-y-1"><span className="text-xs font-black text-purple-400">Model ID</span><input className={inputClass} value={modelId} onChange={e => { setModelId(e.target.value); persistFunctionalLocalStorage(ELEVENLABS_MODEL_STORAGE_KEY, e.target.value); }} placeholder="Model ID" /></label>
-              </div>
-              <p className="mt-2 text-xs font-bold text-purple-400">{copy.voiceSettingsHint}</p>
-            </details>
-          </div>
-        </div>
-      </div>
-      <div className="rounded-3xl border border-pink-100 bg-gradient-to-r from-pink-50/80 via-white to-purple-50/80 p-3 dark:border-purple-700 dark:from-pink-500/10 dark:via-white/5 dark:to-purple-500/10">
+      <div className="wb-theory-templates rounded-3xl border border-pink-100 bg-gradient-to-r from-pink-50/80 via-white to-purple-50/80 p-3 dark:border-purple-700 dark:from-pink-500/10 dark:via-white/5 dark:to-purple-500/10">
         <div className="mb-2 flex items-center gap-2 font-display text-sm font-black text-purple-700 dark:text-purple-100"><Wand2 className="h-4 w-4 text-pink-400" />{copy.templates}</div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => applyTemplate('vocabulary')} className="rounded-2xl border border-white bg-white px-4 py-2 text-xs font-black text-purple-700 shadow-sm transition hover:-translate-y-0.5 hover:border-pink-200 dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100">🌸 {copy.newWords}</button>
-          <button type="button" onClick={() => applyTemplate('grammar')} className="rounded-2xl border border-white bg-white px-4 py-2 text-xs font-black text-purple-700 shadow-sm transition hover:-translate-y-0.5 hover:border-pink-200 dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100">📘 {copy.grammar}</button>
-          <button type="button" onClick={() => applyTemplate('alphabet')} className="rounded-2xl border border-white bg-white px-4 py-2 text-xs font-black text-purple-700 shadow-sm transition hover:-translate-y-0.5 hover:border-pink-200 dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100">🔤 {copy.alphabet}</button>
+          <button type="button" onClick={() => applyTemplate('vocabulary')} className="inline-flex items-center gap-2 rounded-2xl border border-white bg-white px-3 py-2 text-xs font-black text-purple-700 shadow-sm transition dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100"><Languages className="h-4 w-4 text-pink-400" />{copy.newWords}</button>
+          <button type="button" onClick={() => applyTemplate('grammar')} className="inline-flex items-center gap-2 rounded-2xl border border-white bg-white px-3 py-2 text-xs font-black text-purple-700 shadow-sm transition dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100"><BookOpen className="h-4 w-4 text-pink-400" />{copy.grammar}</button>
+          <button type="button" onClick={() => applyTemplate('alphabet')} className="inline-flex items-center gap-2 rounded-2xl border border-white bg-white px-3 py-2 text-xs font-black text-purple-700 shadow-sm transition dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100"><svg className="h-4 w-4 text-pink-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m2 18 4-12 4 12M3.5 14h5M15 9l3-3v12M15 18h6" /></svg>{copy.alphabet}</button>
+          {(Object.keys(blockMetaBase) as TheoryBlock['type'][]).filter(type => type !== 'vocabulary').map(type => { const meta = blockMetaBase[type]; const Icon = meta.icon; return <button type="button" key={type} onClick={() => setContent(current => ({ ...current, blocks: [...current.blocks, makeBlock(type)] }))} className="inline-flex items-center gap-2 rounded-2xl border border-white bg-white px-3 py-2 text-xs font-black text-purple-700 shadow-sm transition dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100"><Icon className="h-4 w-4 text-pink-400" />{blockLabel(lang, type)}</button>; })}
         </div>
       </div>
-      <div className="flex flex-wrap gap-2 rounded-2xl bg-purple-50/70 p-3 dark:bg-white/5">
-        {(Object.keys(blockMetaBase) as TheoryBlock['type'][]).map(type => { const meta = blockMetaBase[type]; const Icon = meta.icon; return <button type="button" key={type} onClick={() => setContent(current => ({ ...current, blocks: [...current.blocks, makeBlock(type)] }))} className="inline-flex items-center gap-2 rounded-2xl border border-white bg-white px-3 py-2 text-xs font-black text-purple-700 shadow-sm transition hover:-translate-y-0.5 hover:border-pink-200 dark:border-purple-700 dark:bg-[#2a183a] dark:text-purple-100"><Icon className="h-4 w-4 text-pink-400" />{blockLabel(lang, type)}</button>; })}
-      </div>
-      {content.blocks.length === 0 && <div className="rounded-3xl border border-dashed border-purple-200 bg-purple-50/40 p-8 text-center"><Sparkles className="mx-auto mb-2 h-7 w-7 text-pink-400" /><p className="font-display font-black text-purple-700">{copy.addFirstBlock}</p><p className="mt-1 text-sm font-bold text-purple-400">{copy.addFirstBlockHint}</p></div>}
-      <div className="space-y-3">{content.blocks.map((block, index) => { const meta = blockMetaBase[block.type]; const Icon = meta.icon; return <article key={block.id} className="rounded-3xl border border-purple-100 bg-gradient-to-br from-white to-purple-50/35 p-4 dark:border-purple-700 dark:from-[#241331] dark:to-[#1c1029]"><div className="mb-3 flex items-center justify-between gap-3"><div className="flex items-center gap-2 font-display text-sm font-black text-purple-700 dark:text-purple-100"><span className={`flex h-9 w-9 items-center justify-center rounded-2xl ${meta.color}`}><Icon className="h-4 w-4" /></span>{blockLabel(lang, block.type)}</div><BlockToolbar index={index} total={content.blocks.length} lang={lang} onMove={to => moveBlock(index, to)} onDelete={() => setContent(current => ({ ...current, blocks: current.blocks.filter((_, i) => i !== index) }))} /></div>{block.type === 'text' && <TextEditor block={block} lang={lang} onChange={next => setBlock(index, next)} />}{block.type === 'vocabulary' && <VocabularyEditor block={block} lang={lang} onChange={next => setBlock(index, next)} lessonId={task?.lesson_id} voiceId={voiceId} modelId={modelId} />}{block.type === 'grammar' && <GrammarEditor block={block} lang={lang} onChange={next => setBlock(index, next)} />}{block.type === 'image' && <ImageEditor block={block} lang={lang} onChange={next => setBlock(index, next)} />}{block.type === 'audio' && <AudioEditor block={block} lang={lang} onChange={next => setBlock(index, next)} lessonId={task?.lesson_id} voiceId={voiceId} modelId={modelId} />}{block.type === 'rule' && <RuleEditor block={block} lang={lang} onChange={next => setBlock(index, next)} />}{block.type === 'examples' && <ExamplesEditor block={block} lang={lang} onChange={next => setBlock(index, next)} lessonId={task?.lesson_id} voiceId={voiceId} modelId={modelId} />}</article>; })}</div>
+      {content.blocks.length === 0 && <div className="rounded-3xl border border-dashed border-purple-200 bg-purple-50/40 p-8 text-center"><p className="font-display font-black text-purple-700">{copy.addFirstBlock}</p><p className="mt-1 text-sm font-bold text-purple-400">{copy.addFirstBlockHint}</p></div>}
+      <div className="space-y-3">{content.blocks.map((block, index) => { const meta = blockMetaBase[block.type]; const Icon = meta.icon; return <article key={block.id} className="rounded-3xl border border-purple-100 bg-gradient-to-br from-white to-purple-50/35 p-4 dark:border-purple-700 dark:from-[#241331] dark:to-[#1c1029]"><div className="mb-3 flex items-center justify-between gap-3"><div className="flex items-center gap-2 font-display text-sm font-black text-purple-700 dark:text-purple-100"><span className={`flex h-9 w-9 items-center justify-center rounded-2xl ${meta.color}`}><Icon className="h-4 w-4" /></span>{block.type === 'vocabulary' ? block.title || copy.newWords : blockLabel(lang, block.type)}</div><BlockToolbar index={index} total={content.blocks.length} lang={lang} onMove={to => moveBlock(index, to)} onDelete={() => setContent(current => ({ ...current, blocks: current.blocks.filter((_, i) => i !== index) }))} /></div>{block.type === 'text' && <TextEditor block={block} lang={lang} onChange={next => setBlock(index, next)} />}{block.type === 'vocabulary' && <VocabularyEditor block={block} lang={lang} onChange={next => setBlock(index, next)} lessonId={task?.lesson_id} />}{block.type === 'grammar' && <GrammarEditor block={block} lang={lang} onChange={next => setBlock(index, next)} />}{block.type === 'image' && <ImageEditor block={block} lang={lang} onChange={next => setBlock(index, next)} />}{block.type === 'audio' && <AudioEditor block={block} lang={lang} onChange={next => setBlock(index, next)} lessonId={task?.lesson_id} />}{block.type === 'rule' && <RuleEditor block={block} lang={lang} onChange={next => setBlock(index, next)} />}{block.type === 'examples' && <ExamplesEditor block={block} lang={lang} onChange={next => setBlock(index, next)} lessonId={task?.lesson_id} />}</article>; })}</div>
     </section>
   );
 }

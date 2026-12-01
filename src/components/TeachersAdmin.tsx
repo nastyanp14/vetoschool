@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import '@/components/admin/AdminTrashButton.css';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CalendarDays, Edit3, GraduationCap, Mail, Phone, Plus, Trash2, Users, UserCheck, Activity, Eye } from 'lucide-react';
+import { Edit3, GraduationCap, Mail, Phone, Plus, Trash2, Users, UserCheck, Search, X, ChevronRight, Loader2, Power, Check } from 'lucide-react';
 import { Lang } from '../lib/i18n';
 import { User } from '../lib/auth';
 import ConfirmActionModal from './ConfirmActionModal';
-import { AvatarImage } from './teacher/AvatarImage';
+import { UserPortrait } from './UserPortrait';
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from './ui/select';
+import TeacherMultiSelect from './admin/TeacherMultiSelect';
+import { joinTeacherPhone, phoneCountries, splitTeacherPhone, teacherLevelOptions, teachingLanguageOptions } from './admin/teacherFormOptions';
+import './admin/AdminTeachers.css';
 
 import {
   createStudentGroupForAdmin,
@@ -36,8 +41,34 @@ const emptyForm: TeacherInput = {
 
 const texts = {
   ru: {
-    title: 'Учителя',
-    subtitle: 'Управление преподавателями, назначениями и нагрузкой',
+    noStudents: 'Нет учеников для назначения',
+    noGroups: 'Групп пока нет',
+    search: 'Поиск по имени или email',
+    allStatuses: 'Все статусы',
+    noMatches: 'Ничего не найдено',
+    searchHint: 'Попробуйте изменить поиск или статус',
+    resetFilters: 'Сбросить фильтры',
+    loading: 'Загрузка преподавателей…',
+    loadError: 'Не удалось загрузить преподавателей',
+    retry: 'Попробовать снова',
+    closeForm: 'Закрыть форму',
+    unsaved: 'Изменения не сохранены',
+    formHint: 'Контакты, языки и уровни — всё для нового профиля',
+    editHint: 'Обновите контакты и настройки преподавания',
+    contacts: 'Личные данные',
+    teaching: 'Преподавание',
+    details: 'Дополнительно',
+    chooseLanguages: 'Выберите языки',
+    chooseLevels: 'Выберите уровни',
+    multiHint: 'Можно выбрать несколько вариантов',
+    countryCode: 'Код страны',
+    international: 'Другая страна · полный номер',
+    number: 'Номер телефона',
+    optionSearch: 'Найти вариант',
+    descriptionHint: 'Опыт, образование и подход к обучению',
+    noteHint: 'Внутренняя заметка для администратора',
+    requiredFields: 'Поля со звёздочкой обязательны',
+
     add: 'Добавить учителя',
     edit: 'Редактировать',
     save: 'Сохранить',
@@ -60,7 +91,6 @@ const texts = {
     week: 'Уроков за неделю',
     lastLogin: 'Последний вход',
     registered: 'Дата регистрации',
-    workStatus: 'Рабочий статус',
     lessons: 'Уроков',
     attendance: 'Средняя посещаемость',
     assignedStudents: 'Назначить учеников',
@@ -78,11 +108,7 @@ const texts = {
     studentsInGroup: 'Ученики в группе',
     noGroupStudents: 'В группе пока нет учеников',
     profile: 'Профиль',
-    schedule: 'Расписание',
-    workload: 'Нагрузка',
-    activity: 'Активность',
     empty: 'Учителей пока нет',
-    selectHint: 'Откройте учителя, чтобы посмотреть карточку и назначения',
     saved: 'Учитель сохранён',
     assignmentsSaved: 'Назначения сохранены',
     deleted: 'Учитель удалён',
@@ -92,8 +118,34 @@ const texts = {
     blocked: 'Заблокирован',
   },
   ua: {
-    title: 'Учителі',
-    subtitle: 'Керування викладачами, призначеннями та навантаженням',
+    noStudents: 'Немає учнів для призначення',
+    noGroups: 'Груп поки немає',
+    search: 'Пошук за імʼям або email',
+    allStatuses: 'Усі статуси',
+    noMatches: 'Нічого не знайдено',
+    searchHint: 'Спробуйте змінити пошук або статус',
+    resetFilters: 'Скинути фільтри',
+    loading: 'Завантаження викладачів…',
+    loadError: 'Не вдалося завантажити викладачів',
+    retry: 'Спробувати ще',
+    closeForm: 'Закрити форму',
+    unsaved: 'Зміни не збережено',
+    formHint: 'Контакти, мови та рівні — усе для нового профілю',
+    editHint: 'Оновіть контакти та налаштування викладання',
+    contacts: 'Особисті дані',
+    teaching: 'Викладання',
+    details: 'Додатково',
+    chooseLanguages: 'Оберіть мови',
+    chooseLevels: 'Оберіть рівні',
+    multiHint: 'Можна обрати кілька варіантів',
+    countryCode: 'Код країни',
+    international: 'Інша країна · повний номер',
+    number: 'Номер телефону',
+    optionSearch: 'Знайти варіант',
+    descriptionHint: 'Досвід, освіта та підхід до навчання',
+    noteHint: 'Внутрішня нотатка для адміністратора',
+    requiredFields: 'Поля із зірочкою обов’язкові',
+
     add: 'Додати вчителя',
     edit: 'Редагувати',
     save: 'Зберегти',
@@ -116,7 +168,6 @@ const texts = {
     week: 'Уроків за тиждень',
     lastLogin: 'Останній вхід',
     registered: 'Дата реєстрації',
-    workStatus: 'Робочий статус',
     lessons: 'Уроків',
     attendance: 'Середня відвідуваність',
     assignedStudents: 'Призначити учнів',
@@ -134,11 +185,7 @@ const texts = {
     studentsInGroup: 'Учні в групі',
     noGroupStudents: 'У групі поки немає учнів',
     profile: 'Профіль',
-    schedule: 'Розклад',
-    workload: 'Навантаження',
-    activity: 'Активність',
     empty: 'Учителів поки немає',
-    selectHint: 'Відкрийте вчителя, щоб переглянути картку та призначення',
     saved: 'Учителя збережено',
     assignmentsSaved: 'Призначення збережено',
     deleted: 'Учителя видалено',
@@ -148,8 +195,34 @@ const texts = {
     blocked: 'Заблокований',
   },
   en: {
-    title: 'Teachers',
-    subtitle: 'Manage teachers, assignments, and workload',
+    noStudents: 'No students available to assign',
+    noGroups: 'No groups yet',
+    search: 'Search by name or email',
+    allStatuses: 'All statuses',
+    noMatches: 'No matches found',
+    searchHint: 'Try a different search or status',
+    resetFilters: 'Reset filters',
+    loading: 'Loading teachers…',
+    loadError: 'Unable to load teachers',
+    retry: 'Try again',
+    closeForm: 'Close form',
+    unsaved: 'Unsaved changes',
+    formHint: 'Contact details, languages and levels for a new profile',
+    editHint: 'Update contact details and teaching preferences',
+    contacts: 'Personal details',
+    teaching: 'Teaching',
+    details: 'Additional details',
+    chooseLanguages: 'Choose languages',
+    chooseLevels: 'Choose levels',
+    multiHint: 'You can select multiple options',
+    countryCode: 'Country code',
+    international: 'Other country · full number',
+    number: 'Phone number',
+    optionSearch: 'Find an option',
+    descriptionHint: 'Experience, education and teaching approach',
+    noteHint: 'Internal note for the administrator',
+    requiredFields: 'Fields marked with an asterisk are required',
+
     add: 'Add teacher',
     edit: 'Edit',
     save: 'Save',
@@ -172,7 +245,6 @@ const texts = {
     week: 'Lessons this week',
     lastLogin: 'Last login',
     registered: 'Registered',
-    workStatus: 'Work status',
     lessons: 'Lessons',
     attendance: 'Average attendance',
     assignedStudents: 'Assign students',
@@ -190,11 +262,7 @@ const texts = {
     studentsInGroup: 'Students in group',
     noGroupStudents: 'No students in this group yet',
     profile: 'Profile',
-    schedule: 'Schedule',
-    workload: 'Workload',
-    activity: 'Activity',
     empty: 'No teachers yet',
-    selectHint: 'Open a teacher to view profile and assignments',
     saved: 'Teacher saved',
     assignmentsSaved: 'Assignments saved',
     deleted: 'Teacher deleted',
@@ -205,19 +273,11 @@ const texts = {
   },
 };
 
-const statusClasses: Record<TeacherStatus, string> = {
-  active: 'bg-green-100 text-green-700 border-green-200',
-  inactive: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-  vacation: 'bg-blue-100 text-blue-700 border-blue-200',
-  blocked: 'bg-red-100 text-red-600 border-red-200',
-};
-
-type TextField = 'firstName' | 'lastName' | 'email' | 'phone';
+type TextField = 'firstName' | 'lastName' | 'email';
 const textFields: Array<{ key: TextField; getLabel: (labels: typeof texts.ru) => string; required: boolean; type?: string }> = [
   { key: 'firstName', getLabel: labels => labels.firstName, required: true },
   { key: 'lastName', getLabel: labels => labels.lastName, required: true },
   { key: 'email', getLabel: labels => labels.email, required: true, type: 'email' },
-  { key: 'phone', getLabel: labels => labels.phone, required: false },
 ];
 
 function formatDate(value: string | null, lang: Lang) {
@@ -227,10 +287,6 @@ function formatDate(value: string | null, lang: Lang) {
     month: 'short',
     year: 'numeric',
   });
-}
-
-function listFromText(value: string) {
-  return value.split(',').map(item => item.trim()).filter(Boolean);
 }
 
 function nameOf(teacher: TeacherDirectoryItem) {
@@ -247,10 +303,10 @@ export default function TeachersAdmin({ lang, students, onToast }: { lang: Lang;
   const [groups, setGroups] = useState<StudentGroup[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<TeacherInput>(emptyForm);
-  const [languageText, setLanguageText] = useState('');
-  const [levelText, setLevelText] = useState('');
+  const [phoneCountry, setPhoneCountry] = useState('UA');
   const [studentSelection, setStudentSelection] = useState<string[]>([]);
   const [groupSelection, setGroupSelection] = useState<string[]>([]);
   const [newGroupName, setNewGroupName] = useState('');
@@ -260,19 +316,44 @@ export default function TeachersAdmin({ lang, students, onToast }: { lang: Lang;
   const [deleteGroupTarget, setDeleteGroupTarget] = useState<StudentGroup | null>(null);
   const [deleteTeacherTarget, setDeleteTeacherTarget] = useState<TeacherDirectoryItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<TeacherStatus | 'all'>('all');
+  const [activeTab, setActiveTab] = useState<'profile' | 'students' | 'groups'>('profile');
+  const visibleTeachers = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    return teachers.filter(teacher => (statusFilter === 'all' || teacher.status === statusFilter)
+      && `${nameOf(teacher)} ${teacher.email}`.toLocaleLowerCase().includes(query));
+  }, [teachers, search, statusFilter]);
 
   const selectedTeacher = useMemo(() => teachers.find(teacher => teacher.id === selectedId) || null, [teachers, selectedId]);
+  const countryNames = useMemo(() => new Intl.DisplayNames([lang === 'ua' ? 'uk' : lang], { type: 'region' }), [lang]);
+  const languageOptions = useMemo(() => [
+    ...teachingLanguageOptions.map(option => ({ value: option.value, label: option[lang], flag: option.flag })),
+    ...Array.from(new Set(teachers.flatMap(teacher => teacher.teachingLanguages)))
+      .filter(value => !teachingLanguageOptions.some(option => option.value === value)).map(value => ({ value, label: value })),
+  ], [lang, teachers]);
+  const levelOptions = useMemo(() => Array.from(new Set([...teacherLevelOptions, ...teachers.flatMap(teacher => teacher.levels)]))
+    .map(value => ({ value, label: value })), [teachers]);
 
   const refresh = useCallback(async () => {
     const data = await listTeacherDirectory(students);
     setTeachers(data.teachers);
     setGroups(data.groups);
-    if (selectedId && !data.teachers.some(teacher => teacher.id === selectedId)) setSelectedId(null);
-  }, [selectedId, students]);
+    setLoadError(false);
+  }, [students]);
 
   useEffect(() => {
-    refresh().catch(error => onToast(errorMessage(error, 'Teacher data did not load'), 'error'));
-  }, [onToast, refresh]);
+    setLoading(true);
+    refresh().catch(() => setLoadError(true)).finally(() => setLoading(false));
+  }, [refresh]);
+
+  useEffect(() => {
+    setSelectedId(current => visibleTeachers.some(teacher => teacher.id === current) ? current : visibleTeachers[0]?.id || null);
+  }, [visibleTeachers]);
+
+  useEffect(() => { setActiveTab('profile'); }, [selectedId]);
 
   useEffect(() => {
     if (!selectedTeacher) {
@@ -288,21 +369,29 @@ export default function TeachersAdmin({ lang, students, onToast }: { lang: Lang;
     setNewGroupStudents([]);
   }, [selectedTeacher]);
 
+  useEffect(() => {
+    if (!showForm) return;
+    const formElement = formRef.current?.closest('form');
+    formElement?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    formElement?.querySelector('input')?.focus({ preventScroll: true });
+  }, [showForm, editingId]);
+
   const startCreate = () => {
     setEditingId(null);
     setForm(emptyForm);
-    setLanguageText('');
-    setLevelText('');
+    setPhoneCountry('UA');
     setShowForm(true);
   };
 
   const startEdit = (teacher: TeacherDirectoryItem) => {
+    const phone = splitTeacherPhone(teacher.phone || '');
+    setPhoneCountry(phone.country);
     setEditingId(teacher.id);
     setForm({
       firstName: teacher.firstName,
       lastName: teacher.lastName,
       email: teacher.email,
-      phone: teacher.phone || '',
+      phone: phone.number,
       avatarUrl: teacher.avatarUrl || '',
       teachingLanguages: teacher.teachingLanguages,
       levels: teacher.levels,
@@ -310,8 +399,6 @@ export default function TeachersAdmin({ lang, students, onToast }: { lang: Lang;
       adminNote: teacher.adminNote || '',
       status: teacher.status,
     });
-    setLanguageText(teacher.teachingLanguages.join(', '));
-    setLevelText(teacher.levels.join(', '));
     setShowForm(true);
   };
 
@@ -319,9 +406,11 @@ export default function TeachersAdmin({ lang, students, onToast }: { lang: Lang;
     event.preventDefault();
     setSaving(true);
     try {
-      const payload = { ...form, teachingLanguages: listFromText(languageText), levels: listFromText(levelText) };
+      const payload = { ...form, phone: joinTeacherPhone(phoneCountry, form.phone || '') };
       const saved = editingId ? await updateTeacher(editingId, payload) : await createTeacher(payload);
       await refresh();
+      setSearch('');
+      setStatusFilter('all');
       setSelectedId(saved.id);
       setShowForm(false);
       onToast(`✅ ${labels.saved}`);
@@ -425,7 +514,7 @@ export default function TeachersAdmin({ lang, students, onToast }: { lang: Lang;
   };
 
   return (
-    <motion.div key="teachers" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="space-y-6">
+    <motion.div key="teachers" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="admin-teachers">
       <AnimatePresence>
         {deleteTeacherTarget && (
           <ConfirmActionModal
@@ -451,298 +540,275 @@ export default function TeachersAdmin({ lang, students, onToast }: { lang: Lang;
         )}
       </AnimatePresence>
 
-      <div className="glass rounded-3xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <h2 className="font-display font-black text-3xl text-purple-700">{labels.title}</h2>
-          <p className="font-body text-sm text-purple-400 mt-1">{labels.subtitle}</p>
+      <div className="admin-teachers__toolbar">
+        <label className="admin-teachers__search">
+          <Search size={18} aria-hidden="true" />
+          <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={`${labels.search}...`} aria-label={labels.search} />
+          {search && <button type="button" onClick={() => setSearch('')} aria-label={labels.resetFilters}><X size={15} /></button>}
+        </label>
+        <div className="admin-teachers__filter-wrap">
+          <Select value={statusFilter} onValueChange={value => setStatusFilter(value as TeacherStatus | 'all')}>
+            <SelectTrigger className="admin-teachers__filter" aria-label={labels.status}><SelectValue /></SelectTrigger>
+            <SelectContent className="admin-teachers__options">
+              <SelectItem value="all">{labels.allStatuses}</SelectItem>
+              {(['active', 'inactive', 'vacation', 'blocked'] as const).map(status => <SelectItem key={status} value={status}>{labels[status]}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </div>
-        <button onClick={startCreate} className="btn-magic inline-flex items-center justify-center gap-2 px-5 py-3 text-white font-display font-bold text-sm">
-          <Plus className="w-4 h-4" />
-          {labels.add}
-        </button>
+        <button onClick={startCreate} className="admin-teachers__primary"><Plus size={17} aria-hidden="true" />{labels.add}</button>
       </div>
 
       <AnimatePresence>
         {showForm && (
           <motion.form onSubmit={saveTeacher} initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }}
-            className="glass rounded-3xl p-6 grid md:grid-cols-2 gap-4">
-            {textFields.map(field => (
-              <label key={field.key} className="font-body font-600 text-purple-600 text-sm">
-                {field.getLabel(labels)}
-                <input
-                  value={form[field.key] || ''}
-                  onChange={event => setForm(prev => ({ ...prev, [field.key]: event.target.value }))}
-                  required={field.required}
-                  type={field.type || 'text'}
-                  className="input-magic mt-2"
-                />
+            className="admin-teachers__form" aria-label={editingId ? labels.edit : labels.add}>
+            <div ref={formRef} className="admin-teachers__form-heading">
+              <button type="button" onClick={() => setShowForm(false)} aria-label={labels.closeForm}><X size={19} /></button>
+            </div>
+            <div className="admin-teachers__form-content">
+              <h4 className="admin-teachers__form-section-title admin-teachers__form-section-title--contacts">{labels.contacts}</h4>
+              <h4 className="admin-teachers__form-section-title admin-teachers__form-section-title--teaching">{labels.teaching}</h4>
+              {textFields.map(field => (
+                <label key={field.key} className={`admin-teachers__form-field admin-teachers__form-field--${field.key}`}>
+                  <span>{field.getLabel(labels)}{field.required && <i aria-hidden="true"> *</i>}</span>
+                  <input
+                    value={form[field.key] || ''}
+                    onChange={event => setForm(prev => ({ ...prev, [field.key]: event.target.value }))}
+                    required={field.required}
+                    type={field.type || 'text'}
+                    autoComplete={field.key === 'firstName' ? 'given-name' : field.key === 'lastName' ? 'family-name' : 'email'}
+                    className="input-magic"
+                  />
+                </label>
+              ))}
+              <div className="admin-teachers__form-field admin-teachers__form-field--phone">
+                <label htmlFor="teacher-phone">{labels.phone}</label>
+                <div className="admin-teachers__phone">
+                  <Select value={phoneCountry} onValueChange={setPhoneCountry}>
+                    <SelectTrigger className="admin-teachers__phone-code" aria-label={labels.countryCode}>
+                      <span>{phoneCountries.find(country => country.value === phoneCountry)?.flag || '🌐'} <b>{phoneCountries.find(country => country.value === phoneCountry)?.code || '+'}</b></span>
+                    </SelectTrigger>
+                    <SelectContent className="admin-teachers__options admin-teachers__country-options">
+                      {phoneCountries.map(country => <SelectItem key={country.value} value={country.value}>{country.flag} {countryNames.of(country.value)} <span className="admin-teachers__country-prefix">{country.code}</span></SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <input id="teacher-phone" type="tel" autoComplete="tel-national" value={form.phone || ''} placeholder={phoneCountry === 'international' ? '+…' : labels.number}
+                    onChange={event => {
+                      const value = event.target.value;
+                      if (/^\s*(\+|00)/.test(value)) {
+                        const parsed = splitTeacherPhone(value);
+                        setPhoneCountry(parsed.country);
+                        setForm(prev => ({ ...prev, phone: parsed.number }));
+                      } else setForm(prev => ({ ...prev, phone: value }));
+                    }} />
+                </div>
+              </div>
+              <TeacherMultiSelect className="admin-teachers__form-field--languages" label={labels.languages} placeholder={labels.chooseLanguages} hint={labels.multiHint} removeLabel={labels.delete}
+                options={languageOptions} value={form.teachingLanguages || []} onChange={teachingLanguages => setForm(prev => ({ ...prev, teachingLanguages }))} />
+              <TeacherMultiSelect className="admin-teachers__form-field--levels" label={labels.levels} placeholder={labels.chooseLevels} hint={labels.multiHint} removeLabel={labels.delete}
+                options={levelOptions} value={form.levels || []} onChange={levels => setForm(prev => ({ ...prev, levels }))} />
+              <div className="admin-teachers__form-field admin-teachers__status-field">
+                <span>{labels.status}</span>
+                <Select value={form.status} onValueChange={value => setForm(prev => ({ ...prev, status: value as TeacherStatus }))}>
+                  <SelectTrigger className="input-magic admin-teachers__form-status" aria-label={labels.status}><span className="admin-teachers__status" data-status={form.status}>{labels[form.status || 'active']}</span></SelectTrigger>
+                  <SelectContent className="admin-teachers__options">
+                    {(['active', 'inactive', 'vacation', 'blocked'] as const).map(status => <SelectItem key={status} value={status}>{labels[status]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <label className="admin-teachers__form-field admin-teachers__form-field--description">
+                <span>{labels.description}</span>
+                <textarea value={form.description || ''} onChange={event => setForm(prev => ({ ...prev, description: event.target.value }))} placeholder={labels.descriptionHint} className="input-magic" rows={3} />
               </label>
-            ))}
-            <label className="font-body font-600 text-purple-600 text-sm">
-              {labels.languages}
-              <input value={languageText} onChange={event => setLanguageText(event.target.value)} placeholder="English, Czech" className="input-magic mt-2" />
-            </label>
-            <label className="font-body font-600 text-purple-600 text-sm">
-              {labels.levels}
-              <input value={levelText} onChange={event => setLevelText(event.target.value)} placeholder="A1, A2, Kids" className="input-magic mt-2" />
-            </label>
-            <label className="font-body font-600 text-purple-600 text-sm">
-              {labels.status}
-              <select value={form.status} onChange={event => setForm(prev => ({ ...prev, status: event.target.value as TeacherStatus }))} className="input-magic mt-2">
-                {(['active', 'inactive', 'vacation', 'blocked'] as TeacherStatus[]).map(status => <option key={status} value={status}>{labels[status]}</option>)}
-              </select>
-            </label>
-            <label className="font-body font-600 text-purple-600 text-sm md:col-span-2">
-              {labels.description}
-              <textarea value={form.description || ''} onChange={event => setForm(prev => ({ ...prev, description: event.target.value }))} className="input-magic mt-2 min-h-24" />
-            </label>
-            <label className="font-body font-600 text-purple-600 text-sm md:col-span-2">
-              {labels.note}
-              <textarea value={form.adminNote || ''} onChange={event => setForm(prev => ({ ...prev, adminNote: event.target.value }))} className="input-magic mt-2 min-h-20" />
-            </label>
-            <div className="md:col-span-2 flex gap-3 justify-end">
-              <button type="button" onClick={() => setShowForm(false)} className="btn-outline px-5 py-2.5 text-sm font-display font-bold">{labels.cancel}</button>
-              <button type="submit" disabled={saving} className="btn-magic px-6 py-2.5 text-white text-sm font-display font-bold disabled:opacity-60">{saving ? '...' : labels.save}</button>
+              <label className="admin-teachers__form-field admin-teachers__form-field--note">
+                <span>{labels.note}</span>
+                <textarea value={form.adminNote || ''} onChange={event => setForm(prev => ({ ...prev, adminNote: event.target.value }))} placeholder={labels.noteHint} className="input-magic" rows={3} />
+              </label>
+            </div>
+            <div className="admin-teachers__form-actions">
+              <span>{labels.requiredFields}</span>
+              <button type="button" onClick={() => setShowForm(false)} className="admin-teachers__secondary">{labels.cancel}</button>
+              <button type="submit" disabled={saving} className="admin-teachers__primary">{saving ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}{labels.save}</button>
             </div>
           </motion.form>
         )}
       </AnimatePresence>
 
-      <div className="grid xl:grid-cols-[1.25fr_0.75fr] gap-6">
-        <div className="glass rounded-3xl overflow-hidden border border-white/70 shadow-xl">
-          {teachers.length === 0 ? (
-            <div className="text-center py-16">
-              <GraduationCap className="w-12 h-12 text-pink-400 mx-auto mb-4" />
-              <p className="font-display font-bold text-purple-600 text-xl">{labels.empty}</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-purple-100 bg-white/35">
-                    {[labels.profile, labels.status, labels.students, labels.groups, labels.today, labels.week, labels.lastLogin, labels.registered, labels.workStatus].map(header => (
-                      <th key={header} className="text-left px-4 py-4 font-display font-bold text-purple-600 text-sm whitespace-nowrap">{header}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {teachers.map(teacher => (
-                    <tr key={teacher.id} className={`border-b border-purple-50 bg-white/20 hover:bg-pink-50/60 transition-colors ${selectedId === teacher.id ? 'bg-pink-50/70' : ''}`}>
-                      <td className="px-4 py-4 min-w-[250px]">
-                        <button onClick={() => setSelectedId(teacher.id)} className="flex items-center gap-3 text-left">
-                          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-pink-300 to-purple-400 flex items-center justify-center text-white font-display font-black overflow-hidden">
-                            <AvatarImage src={teacher.avatarUrl} className="w-full h-full object-cover" fallback={nameOf(teacher)[0].toUpperCase()} />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-body font-700 text-purple-700 text-sm">{nameOf(teacher)}</div>
-                            <div className="font-body text-xs text-purple-400 truncate max-w-[180px]">{teacher.email}</div>
-                          </div>
-                        </button>
-                      </td>
-                      <td className="px-4 py-4">
-                        <span className={`inline-flex rounded-2xl border px-3 py-1.5 font-body font-700 text-xs whitespace-nowrap ${statusClasses[teacher.status]}`}>{labels[teacher.status]}</span>
-                      </td>
-                      <td className="px-4 py-4 font-display font-black text-purple-700">{teacher.studentsCount}</td>
-                      <td className="px-4 py-4 font-display font-black text-purple-700">{teacher.groupsCount}</td>
-                      <td className="px-4 py-4 font-display font-black text-purple-700">{teacher.lessonsToday}</td>
-                      <td className="px-4 py-4 font-display font-black text-purple-700">{teacher.lessonsWeek}</td>
-                      <td className="px-4 py-4 font-body text-xs text-purple-400 whitespace-nowrap">{formatDate(teacher.lastLoginAt, lang)}</td>
-                      <td className="px-4 py-4 font-body text-xs text-purple-400 whitespace-nowrap">{formatDate(teacher.createdAt, lang)}</td>
-                      <td className="px-4 py-4">
-                        <div className="flex items-center gap-2">
-                          <button onClick={() => setSelectedId(teacher.id)} className="w-8 h-8 flex items-center justify-center rounded-xl bg-purple-100 text-purple-600 hover:bg-purple-200" title={labels.profile}>
-                            <Eye className="w-4 h-4" />
-                          </button>
-                          <button onClick={() => startEdit(teacher)} className="w-8 h-8 flex items-center justify-center rounded-xl bg-blue-100 text-blue-600 hover:bg-blue-200" title={labels.edit}>
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          {teacher.status === 'active'
-                            ? <button onClick={() => quickStatus(teacher, 'inactive')} className="text-xs bg-yellow-100 text-yellow-700 hover:bg-yellow-200 px-3 py-1.5 rounded-xl font-body font-700 whitespace-nowrap">{labels.disable}</button>
-                            : <button onClick={() => quickStatus(teacher, 'active')} className="text-xs bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1.5 rounded-xl font-body font-700 whitespace-nowrap">{labels.activate}</button>
-                          }
-                          <button onClick={() => setDeleteTeacherTarget(teacher)} className="w-8 h-8 flex items-center justify-center rounded-xl bg-pink-50 text-pink-500 hover:bg-red-100 hover:text-red-500" title={labels.delete}>
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <aside className="glass rounded-3xl p-6 min-h-[420px]">
-          {!selectedTeacher ? (
-            <div className="h-full flex flex-col items-center justify-center text-center">
-              <UserCheck className="w-12 h-12 text-pink-400 mb-4" />
-              <p className="font-body text-purple-400">{labels.selectHint}</p>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="flex items-start gap-4">
-                <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-pink-300 to-purple-400 flex items-center justify-center text-white font-display font-black text-2xl overflow-hidden">
-                  <AvatarImage src={selectedTeacher.avatarUrl} className="w-full h-full object-cover" fallback={nameOf(selectedTeacher)[0].toUpperCase()} />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-display font-black text-2xl text-purple-700">{nameOf(selectedTeacher)}</h3>
-                  <div className="font-body text-sm text-purple-400 truncate">{selectedTeacher.email}</div>
-                  <span className={`inline-flex mt-2 rounded-2xl border px-3 py-1 font-body font-700 text-xs ${statusClasses[selectedTeacher.status]}`}>{labels[selectedTeacher.status]}</span>
-                </div>
+      {loading ? (
+        <div className="admin-teachers__empty" role="status"><Loader2 className="animate-spin" size={26} /><p>{labels.loading}</p></div>
+      ) : loadError ? (
+        <div className="admin-teachers__empty" role="alert"><p>{labels.loadError}</p><button className="admin-teachers__secondary" onClick={() => { setLoading(true); refresh().catch(() => setLoadError(true)).finally(() => setLoading(false)); }}>{labels.retry}</button></div>
+      ) : teachers.length === 0 ? (
+        <div className="admin-teachers__empty"><GraduationCap size={32} /><h3>{labels.empty}</h3><button className="admin-teachers__primary" onClick={startCreate}><Plus size={16} />{labels.add}</button></div>
+      ) : (
+      <div className="admin-teachers__layout">
+        <nav className="admin-teachers__directory" aria-label={labels.profile}>
+          <div className="admin-teachers__directory-meta"><span>{labels.profile}</span><span>{visibleTeachers.length} / {teachers.length}</span></div>
+          <div className="admin-teachers__list">
+            {visibleTeachers.map(teacher => (
+              <button key={teacher.id} className="admin-teachers__teacher" onClick={() => setSelectedId(teacher.id)} aria-pressed={selectedId === teacher.id}>
+                <span className="admin-teachers__identity">
+                  <span className="admin-teachers__avatar"><UserPortrait src={teacher.avatarUrl} name={nameOf(teacher)} size="inherit" /></span>
+                  <span className="admin-teachers__teacher-copy"><strong>{nameOf(teacher)}</strong><small>{teacher.email}</small></span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </span>
+                <span className="admin-teachers__status" data-status={teacher.status}>{labels[teacher.status]}</span>
+                <span className="admin-teachers__teacher-metrics"><span><Users size={13} />{labels.students}<b>{teacher.studentsCount}</b></span><span><GraduationCap size={14} />{labels.groups}<b>{teacher.groupsCount}</b></span></span>
+              </button>
+            ))}
+            {!visibleTeachers.length && <div className="admin-teachers__list-empty">{labels.noMatches}</div>}
+          </div>
+        </nav>
+        {!selectedTeacher ? (
+          <div className="admin-teachers__empty"><Search size={28} /><h3>{labels.noMatches}</h3><p>{labels.searchHint}</p><button className="admin-teachers__secondary" onClick={() => { setSearch(''); setStatusFilter('all'); }}>{labels.resetFilters}</button></div>
+        ) : (
+          <section className="admin-teachers__profile" aria-label={nameOf(selectedTeacher)}>
+            <header className="admin-teachers__profile-header">
+              <div className="admin-teachers__identity">
+                <span className="admin-teachers__avatar" data-large="true"><UserPortrait src={selectedTeacher.avatarUrl} name={nameOf(selectedTeacher)} size="inherit" /></span>
+                <div className="admin-teachers__profile-name"><span className="admin-teachers__status" data-status={selectedTeacher.status}>{labels[selectedTeacher.status]}</span><h3>{nameOf(selectedTeacher)}</h3><p>{selectedTeacher.email}</p></div>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { label: labels.students, value: selectedTeacher.studentsCount, icon: Users },
-                  { label: labels.groups, value: selectedTeacher.groupsCount, icon: GraduationCap },
-                  { label: labels.lessons, value: selectedTeacher.totalLessons, icon: CalendarDays },
-                  { label: labels.attendance, value: `${selectedTeacher.averageAttendance}%`, icon: Activity },
-                ].map(item => (
-                  <div key={item.label} className="bg-white/60 rounded-2xl border border-purple-100 p-3">
-                    <item.icon className="w-5 h-5 text-pink-400 mb-2" />
-                    <div className="font-display font-black text-2xl text-purple-700">{item.value}</div>
-                    <div className="font-body text-xs text-purple-400">{item.label}</div>
-                  </div>
-                ))}
+              <div className="admin-teachers__actions">
+                <button className="admin-teachers__secondary" onClick={() => startEdit(selectedTeacher)}><Edit3 size={15} />{labels.edit}</button>
+                <button className="admin-teachers__icon" data-active={selectedTeacher.status === 'active'} disabled={saving} onClick={() => quickStatus(selectedTeacher, selectedTeacher.status === 'active' ? 'inactive' : 'active')} aria-label={selectedTeacher.status === 'active' ? labels.disable : labels.activate} title={selectedTeacher.status === 'active' ? labels.disable : labels.activate}><Power size={16} /></button>
+                <button className="admin-teachers__icon admin-trash-button" data-danger="true" disabled={saving} onClick={() => setDeleteTeacherTarget(selectedTeacher)} aria-label={labels.delete} title={labels.delete}><Trash2 size={16} /></button>
               </div>
-
-              <div className="space-y-2 font-body text-sm text-purple-600">
-                <div className="flex gap-2"><Mail className="w-4 h-4 text-pink-400 mt-0.5" />{selectedTeacher.email}</div>
-                <div className="flex gap-2"><Phone className="w-4 h-4 text-pink-400 mt-0.5" />{selectedTeacher.phone || '—'}</div>
-                <div><span className="font-700 text-purple-700">{labels.languages}:</span> {selectedTeacher.teachingLanguages.join(', ') || '—'}</div>
-                <div><span className="font-700 text-purple-700">{labels.levels}:</span> {selectedTeacher.levels.join(', ') || '—'}</div>
-                <div><span className="font-700 text-purple-700">{labels.registered}:</span> {formatDate(selectedTeacher.createdAt, lang)}</div>
-                <div><span className="font-700 text-purple-700">{labels.lastLogin}:</span> {formatDate(selectedTeacher.lastLoginAt, lang)}</div>
-              </div>
-
-              {selectedTeacher.description && (
-                <div>
-                  <h4 className="font-display font-bold text-purple-700 mb-2">{labels.description}</h4>
-                  <p className="font-body text-sm text-purple-500 leading-relaxed">{selectedTeacher.description}</p>
-                </div>
-              )}
-              {selectedTeacher.adminNote && (
-                <div>
-                  <h4 className="font-display font-bold text-purple-700 mb-2">{labels.note}</h4>
-                  <p className="font-body text-sm text-purple-500 leading-relaxed">{selectedTeacher.adminNote}</p>
-                </div>
-              )}
-
-              <div>
+            </header>
+            <dl className="admin-teachers__metrics">
+              {[
+                { label: labels.today, value: selectedTeacher.lessonsToday },
+                { label: labels.week, value: selectedTeacher.lessonsWeek },
+                { label: labels.lessons, value: selectedTeacher.totalLessons },
+                { label: labels.attendance, value: `${selectedTeacher.averageAttendance}%` },
+              ].map(item => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
+            </dl>
+            <div className="admin-teachers__tabs" role="tablist" aria-label={labels.profile}>
+              {(['profile', 'students', 'groups'] as const).map(tab => <button key={tab} id={`teacher-tab-${tab}`} role="tab" aria-selected={activeTab === tab} aria-controls="teacher-panel" tabIndex={activeTab === tab ? 0 : -1} onKeyDown={event => {
+                const tabs = ['profile', 'students', 'groups'] as const;
+                const index = tabs.indexOf(tab);
+                const next = event.key === 'ArrowRight' ? (index + 1) % 3 : event.key === 'ArrowLeft' ? (index + 2) % 3 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : null;
+                if (next === null) return;
+                event.preventDefault();
+                setActiveTab(tabs[next]);
+                document.getElementById(`teacher-tab-${tabs[next]}`)?.focus();
+              }} onClick={() => setActiveTab(tab)}>{labels[tab]}{tab !== 'profile' && <span>{tab === 'students' ? studentSelection.length : groupSelection.length}</span>}</button>)}
+            </div>
+            <div className="admin-teachers__body" id="teacher-panel" role="tabpanel" aria-labelledby={`teacher-tab-${activeTab}`}>
+              {activeTab === 'profile' && <>
+                <dl className="admin-teachers__details">
+                  {[
+                    { label: labels.email, value: selectedTeacher.email, icon: Mail },
+                    { label: labels.phone, value: selectedTeacher.phone || '—', icon: Phone },
+                    { label: labels.languages, value: selectedTeacher.teachingLanguages.join(', ') || '—' },
+                    { label: labels.levels, value: selectedTeacher.levels.join(', ') || '—' },
+                    { label: labels.registered, value: formatDate(selectedTeacher.createdAt, lang) },
+                    { label: labels.lastLogin, value: formatDate(selectedTeacher.lastLoginAt, lang) },
+                  ].map(item => <div key={item.label}><dt>{item.icon && <item.icon size={14} aria-hidden="true" />}{item.label}</dt><dd>{item.value}</dd></div>)}
+                </dl>
+                {selectedTeacher.description && <section className="admin-teachers__note"><h4>{labels.description}</h4><p>{selectedTeacher.description}</p></section>}
+                {selectedTeacher.adminNote && <section className="admin-teachers__note"><h4>{labels.note}</h4><p>{selectedTeacher.adminNote}</p></section>}
+              </>}
+              <section className="admin-teachers__assignment admin-teachers__assignment--students" hidden={activeTab !== 'students'}>
                 <h4 className="font-display font-bold text-purple-700 mb-3">{labels.assignedStudents}</h4>
-                <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
+                {!students.length && <p className="admin-teachers__list-empty">{labels.noStudents}</p>}
+                <div className="admin-teachers__student-choices">
                   {students.map(student => (
-                    <label key={student.id} className="flex items-center gap-3 bg-white/60 rounded-2xl px-3 py-2 font-body text-sm text-purple-600">
+                    <label key={student.id} className="admin-teachers__student-choice">
                       <input
                         type="checkbox"
                         checked={studentSelection.includes(student.id)}
                         onChange={event => setStudentSelection(prev => event.target.checked ? [...prev, student.id] : prev.filter(id => id !== student.id))}
-                        className="w-4 h-4 accent-pink-500"
+                        className="admin-teachers__round-check"
                       />
                       <span className="truncate">{student.name}</span>
                     </label>
                   ))}
                 </div>
-              </div>
-
-              <div>
+              </section>
+              <section className="admin-teachers__assignment" hidden={activeTab !== 'groups'}>
                 <h4 className="font-display font-bold text-purple-700 mb-3">{labels.assignedGroups}</h4>
-                <div className="mb-4 rounded-2xl border border-pink-100 bg-white/60 p-3">
-                  <h5 className="mb-3 font-display font-bold text-purple-700">{labels.createGroup}</h5>
-                  <div className="grid gap-2">
-                    <input
-                      value={newGroupName}
-                      onChange={event => setNewGroupName(event.target.value)}
-                      placeholder={labels.groupName}
-                      className="input-magic"
-                    />
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <input
-                        value={newGroupLevel}
-                        onChange={event => setNewGroupLevel(event.target.value)}
-                        placeholder={labels.groupLevel}
-                        className="input-magic"
-                      />
-                      <input
-                        value={newGroupCourse}
-                        onChange={event => setNewGroupCourse(event.target.value)}
-                        placeholder={labels.groupCourse}
-                        className="input-magic"
-                      />
+                <details className="admin-teachers__new-group">
+                  <summary><Plus size={16} />{labels.createGroup}<ChevronRight size={16} /></summary>
+                  <div className="admin-teachers__group-form">
+                    <label className="admin-teachers__group-field">
+                      <span>{labels.groupName}</span>
+                      <input value={newGroupName} onChange={event => setNewGroupName(event.target.value)}
+                        aria-label={labels.groupName} className="input-magic" />
+                    </label>
+                    <div className="admin-teachers__group-fields">
+                      <label className="admin-teachers__group-field">
+                        <span>{labels.groupLevel}</span>
+                        <input value={newGroupLevel} onChange={event => setNewGroupLevel(event.target.value)}
+                          aria-label={labels.groupLevel} className="input-magic" />
+                      </label>
+                      <label className="admin-teachers__group-field">
+                        <span>{labels.groupCourse}</span>
+                        <input value={newGroupCourse} onChange={event => setNewGroupCourse(event.target.value)}
+                          aria-label={labels.groupCourse} className="input-magic" />
+                      </label>
                     </div>
-                    <div>
-                      <div className="mb-2 font-body text-xs font-800 uppercase tracking-wider text-purple-300">{labels.groupMembers}</div>
-                      <div className="max-h-36 space-y-2 overflow-y-auto pr-1">
+                    <fieldset className="admin-teachers__group-students">
+                      <legend>{labels.groupMembers}</legend>
+                      <div className="admin-teachers__student-choices">
                         {students.map(student => (
-                          <label key={student.id} className="flex items-center gap-3 rounded-2xl bg-white/70 px-3 py-2 font-body text-sm text-purple-600">
-                            <input
-                              type="checkbox"
-                              checked={newGroupStudents.includes(student.id)}
+                          <label key={student.id} className="admin-teachers__student-choice">
+                            <input type="checkbox" checked={newGroupStudents.includes(student.id)}
                               onChange={event => setNewGroupStudents(prev => event.target.checked ? [...prev, student.id] : prev.filter(id => id !== student.id))}
-                              className="w-4 h-4 accent-pink-500"
-                            />
+                              className="admin-teachers__round-check" />
                             <span className="truncate">{student.name}</span>
                           </label>
                         ))}
+                        {!students.length && <p className="admin-teachers__list-empty">{labels.noStudents}</p>}
                       </div>
+                    </fieldset>
+                    <div className="admin-teachers__group-form-actions">
+                      <button type="button" onClick={createGroup} disabled={saving} className="admin-teachers__primary">
+                        {saving ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+                        {labels.createGroup}
+                      </button>
                     </div>
-                    <button onClick={createGroup} disabled={saving} className="btn-outline px-4 py-2.5 font-display text-sm font-bold">
-                      <Plus className="mr-2 inline h-4 w-4" />
-                      {labels.createGroup}
-                    </button>
                   </div>
-                </div>
+                </details>
                 <div className="space-y-2">
+                  {!groups.length && <p className="admin-teachers__list-empty">{labels.noGroups}</p>}
                   {groups.map(group => {
                     const groupStudents = students.filter(student => group.studentIds.includes(student.id));
                     const checked = groupSelection.includes(group.id);
                     return (
-                      <div key={group.id} className={`rounded-2xl border p-3 transition ${checked ? 'border-pink-200 bg-pink-50/70' : 'border-purple-100 bg-white/60'}`}>
-                        <div className="flex items-start gap-2">
-                          <label className="flex min-w-0 flex-1 items-center gap-3 font-body text-sm text-purple-600">
-                            <input
-                              type="checkbox"
-                              checked={checked}
+                      <div key={group.id} className="admin-teachers__group-card" data-selected={checked}>
+                        <div className="admin-teachers__group-row">
+                          <label className="admin-teachers__group-toggle">
+                            <input type="checkbox" checked={checked}
                               onChange={event => setGroupSelection(prev => event.target.checked ? [...prev, group.id] : prev.filter(id => id !== group.id))}
-                              className="w-4 h-4 accent-pink-500"
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-700 text-purple-700">{group.name}</span>
-                              <span className="block text-xs text-purple-300">{labels.studentsInGroup}: {groupStudents.length}</span>
+                              className="admin-teachers__round-check" />
+                            <span className="admin-teachers__group-copy">
+                              <strong>{group.name}</strong>
+                              <small>{labels.studentsInGroup}: {groupStudents.length}</small>
                             </span>
                           </label>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteGroupTarget(group)}
-                            className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-xl bg-red-50 text-red-500 transition hover:bg-red-100"
-                            title={labels.deleteGroup}
-                          >
-                            <Trash2 className="h-4 w-4" />
+                          <button type="button" onClick={() => setDeleteGroupTarget(group)}
+                            className="admin-teachers__icon admin-teachers__group-delete admin-trash-button admin-trash-button--glass" data-danger="true"
+                            title={labels.deleteGroup} aria-label={labels.deleteGroup}>
+                            <Trash2 size={16} aria-hidden="true" />
                           </button>
                         </div>
-                        <div className="mt-2 flex flex-wrap gap-1.5 pl-7">
-                          {groupStudents.length === 0 ? (
-                            <span className="font-body text-xs text-purple-300">{labels.noGroupStudents}</span>
-                          ) : groupStudents.map(student => (
-                            <span key={student.id} className="rounded-full bg-white px-2.5 py-1 font-body text-xs font-700 text-purple-500 shadow-sm">
-                              {student.name}
-                            </span>
+                        <div className="admin-teachers__group-members">
+                          {groupStudents.length === 0 ? <span>{labels.noGroupStudents}</span> : groupStudents.map(student => (
+                            <span key={student.id}>{student.name}</span>
                           ))}
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              </section>
 
-              <button onClick={saveAssignments} disabled={saving} className="btn-magic w-full py-3 text-white font-display font-bold text-sm disabled:opacity-60">
-                {saving ? '...' : labels.save}
-              </button>
             </div>
-          )}
-        </aside>
+            {activeTab !== 'profile' && <footer className="admin-teachers__save"><span>{(studentSelection.slice().sort().join() !== selectedTeacher.assignedStudentIds.slice().sort().join() || groupSelection.slice().sort().join() !== selectedTeacher.assignedGroupIds.slice().sort().join()) ? labels.unsaved : ''}</span><button onClick={saveAssignments} disabled={saving} className="admin-teachers__primary">{saving ? '...' : labels.save}</button></footer>}
+          </section>
+        )}
       </div>
+      )}
     </motion.div>
   );
 }

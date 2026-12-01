@@ -1,0 +1,9 @@
+.admin-delete-modal__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.admin-delete-modal .admin-delete-modal__actions button, .wb-confirm .app-confirm-button { display: inline-flex; align-items: center; justify-content: center; min-width: 104px; min-height: 48px; padding: 12px 22px; border-radius: 999px; font-family: 'Fredoka', 'Nunito', sans-serif; font-size: 14px; font-weight: 700; line-height: 20px; text-align: center; transition: background-color 200ms, color 200ms, box-shadow 200ms, transform 150ms; }
+.admin-delete-modal .admin-delete-modal__actions button:disabled { opacity: .6; cursor: wait; }
+.admin-delete-modal .admin-delete-modal__actions button:focus-visible { outline: 3px solid #8735d5; outline-offset: 3px; }
+.admin-delete-modal__cancel, .wb-confirm .admin-delete-modal__cancel { border: 1px solid rgba(160, 108, 218, .28); background: rgba(255, 255, 255, .58); color: #7226bc; }
+.admin-delete-modal__cancel:hover:not(:disabled), .wb-confirm .admin-delete-modal__cancel:is(:hover,:focus-visible):not(:disabled) { background: rgba(233, 215, 255, .62); color: #5f1da8; }
+html.dark .admin-delete-modal__cancel { border-color: rgba(190, 146, 236, .3); background: rgba(83, 55, 113, .38); color: #e6cdff; }
+html.dark .admin-delete-modal__cancel:hover:not(:disabled), html.dark .wb-confirm .admin-delete-modal__cancel:is(:hover,:focus-visible):not(:disabled) { background: rgba(137, 83, 191, .28); color: #faf3ff; }
+@media (prefers-reduced-motion: reduce) { .admin-delete-modal .admin-delete-modal__actions button, .wb-confirm .app-confirm-button { transition: none; } }

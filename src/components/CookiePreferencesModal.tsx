@@ -79,9 +79,9 @@ export default function CookiePreferencesModal({ lang }: CookiePreferencesModalP
   return (
     <DialogPrimitive.Root open={preferencesOpen} onOpenChange={open => { if (!open) closePreferences(); }}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-purple-950/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0" />
+        <DialogPrimitive.Overlay className="app-modal-backdrop fixed inset-0 z-[70] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0" />
         <DialogPrimitive.Content
-          className="fixed left-1/2 top-1/2 z-[71] max-h-[calc(100vh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-pink-100 bg-white p-4 shadow-2xl shadow-purple-200/50 outline-none dark:border-purple-700 dark:bg-[#1b0c2f] dark:shadow-black/40 sm:p-5"
+          className="app-modal-surface fixed left-1/2 top-1/2 z-[71] max-h-[calc(100vh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-pink-100 bg-white p-4 shadow-2xl shadow-purple-200/50 outline-none dark:border-purple-700 dark:bg-[#1b0c2f] dark:shadow-black/40 sm:p-5"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.97, y: 10 }}
