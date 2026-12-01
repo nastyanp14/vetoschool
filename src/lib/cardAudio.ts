@@ -350,11 +350,25 @@ export async function deleteLessonAudioBlock(lessonId: string, blockId: string) 
   return runAudioFlow(audioRequest('lesson_audio_block', blockId, { action: 'delete', lessonId }));
 }
 
+export const WORKBOOK_AUDIO_FALLBACK_BUCKET = 'workbook-assets';
+
+function normalizeAudioStoragePath(path: string, bucket: string) {
+  const raw = String(path || '').trim().replace(/^\/+/, '');
+  const prefix = `${bucket.toLowerCase()}/`;
+  return raw.toLowerCase().startsWith(prefix) ? raw.slice(prefix.length) : raw;
+}
+
 export async function signedLessonAudioUrl(path: string, expiresIn = 3600) {
+  if (!path) return null;
   if (/^(https?:|data:|blob:)/.test(path)) return path;
-  return cachedPrivateAssetUrl(LESSON_AUDIO_BUCKET, path, expiresIn, async () => {
-    const { data, error } = await supabase.storage.from(LESSON_AUDIO_BUCKET).createSignedUrl(path, expiresIn);
-    if (error) return null;
-    return data.signedUrl;
-  });
+  for (const bucket of [LESSON_AUDIO_BUCKET, WORKBOOK_AUDIO_FALLBACK_BUCKET]) {
+    const relative = normalizeAudioStoragePath(path, bucket);
+    if (!relative) continue;
+    const url = await cachedPrivateAssetUrl(bucket, relative, expiresIn, async () => {
+      const { data, error } = await supabase.storage.from(bucket).createSignedUrl(relative, expiresIn);
+      return !error && data?.signedUrl ? data.signedUrl : null;
+    });
+    if (url) return url;
+  }
+  return null;
 }
